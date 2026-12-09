@@ -13,6 +13,9 @@ Status vocabulary: `open` · `fixed (<sha or PR>)` · `refuted (<date>, reason)`
 
 Runs:
 
+- **2026-12-09 prerelease** — [v1.1.1 audit](runs/2026-12-09-prerelease.md).
+  Five findings independently confirmed and fixed in `d03a6a4`.
+
 - **2026-12-09** — [ecosystem sweep](runs/2026-12-09-sweep.md) and
   [advisory triage](runs/2026-12-09-advisory.md). Candidate `562bd44`
   addresses GATE-8, AUTH-10, DEPLOY-11, and the FIDELITY-5 coverage gap.
@@ -495,7 +498,7 @@ Runs:
 
 ## ADVISORY-2 — Five Hono dependency alerts on main
 
-- Found: 2026-12-09 · Sev: medium · Status: open on main, candidate fix 562bd44.
+- Found: 2026-12-09 · Sev: medium · Status: fixed (562bd44, included in the v1.1.1 release PR).
 - `bun audit` on baseline `package.json:26` reported four moderate and one
   low advisory. The wildcard middleware alert concerns an API used by the
   authentication guard. The [triage report](runs/2026-12-09-advisory.md) records
@@ -509,3 +512,42 @@ Runs:
   `docker-compose.yml:42–57` launches redis-server and probes with redis-cli.
   BusyBox httpd is not running. Re-scan the next upstream digest and revisit
   if the entrypoint changes. See the [triage report](runs/2026-12-09-advisory.md).
+
+## AUTH-11 — Configured token with outer whitespace can never authenticate
+
+- Found: 2026-12-09 · Sev: medium · Status: fixed (d03a6a4).
+- A trailing newline passed token validation, but presented credentials were
+  trimmed before comparison. The config schema now rejects edge whitespace
+  without echoing the secret. Unit cases include a newline and whitespace-only input.
+
+## FIDELITY-7 — Stream reads lose RESP2 stream/entries tuples
+
+- Found: 2026-12-09 · Sev: medium · Status: fixed (d03a6a4).
+- Generic RESP3 map normalization flattened the stream/entry pairs for XREAD
+  and XREADGROUP. Command, pipeline, and transaction results now share
+  command-aware shaping. Tests cover requested order, missing results, and
+  both SDK encodings. Redis replies containing the same stream key more than
+  once are collapsed by Bun's map representation, as documented in the README.
+
+## CONC-9 — Pre-confirmation PubSub messages bypass the writer backlog limit
+
+- Found: 2026-12-09 · Sev: medium · Status: fixed (d03a6a4).
+- Messages received during subscription establishment entered unbounded
+  queues. Both subscription paths now bound pending messages, abandon overflowed
+  subscriptions, and bound the wait for the confirmation write.
+
+## CONC-10 — Disconnect during channel setup can retain subscription resources
+
+- Found: 2026-12-09 · Sev: high · Status: fixed (d03a6a4).
+- The exact-subscription handler registered Hono's one-shot cancellation
+  listener after awaiting the connection. A disconnect in that interval
+  could leave the handler waiting indefinitely. Setup now records cancellation
+  before the first await and closes the dedicated connection and releases the
+  admission slot when an aborted setup completes.
+
+## DEPLOY-12 — Compose can forcibly stop the proxy before its drain deadline
+
+- Found: 2026-12-09 · Sev: medium · Status: fixed (d03a6a4).
+- A normal Compose stop allowed 10 seconds, while the proxy's default drain
+  window was 30 seconds. Compose now grants the configured drain time plus
+  one second. Config rendering tests exercise the default and custom settings.
