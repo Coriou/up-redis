@@ -424,6 +424,10 @@ different one by setting `UPREDIS_REDIS_IMAGE` (in `.env` locally, or Coolify's 
 | `redis/redis-stack-server`   | Redis + modules  | Debian, large image; JSON/FT/TS/Bloom          |
 | `valkey/valkey-bundle`       | Valkey + modules | BSD; JSON/FT etc.                              |
 
+The pinned Redis 8.12.2-alpine manifest includes amd64 and arm64. It omits
+riscv64. Deployments on riscv64 need an explicit `UPREDIS_REDIS_IMAGE` pointing
+to a patched backend image available for that architecture.
+
 The **minimum supported backend is still Redis 6+** — bumping the default to Redis 8 is a
 convenience, not a floor change. Redis 7 remains a first-class, CI-gated option.
 
