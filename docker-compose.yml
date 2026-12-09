@@ -1,6 +1,8 @@
 services:
   up-redis:
     build: .
+    # Composite duration gives the proxy one extra second to process SIGTERM.
+    stop_grace_period: "1s${UPREDIS_SHUTDOWN_TIMEOUT:-30000}ms"
     expose:
       - "${UPREDIS_PORT:-8080}"
     # Explicit pass-through supports both .env and host/orchestrator variables.

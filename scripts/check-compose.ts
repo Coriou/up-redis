@@ -49,6 +49,7 @@ for (const files of [
 	["docker-compose.yml", "docker-compose.external.yml"],
 ]) {
 	const config = render(files)
+	assert.equal(config.services["up-redis"].stop_grace_period, "18s")
 	const environment = config.services["up-redis"].environment
 	for (const [key, value] of Object.entries(values)) assert.equal(environment[key], value, key)
 	assert.ok(JSON.stringify(config.services["up-redis"].healthcheck).includes(":8087/livez"))
@@ -58,6 +59,7 @@ for (const files of [
 	}
 }
 const defaults = render(["docker-compose.yml"], { UPREDIS_TOKEN: values.UPREDIS_TOKEN })
+assert.equal(defaults.services["up-redis"].stop_grace_period, "31s")
 assert.equal(defaults.services.redis.environment.UPREDIS_REDIS_PASSWORD, "")
 assert.equal(defaults.services.redis.environment.UPREDIS_REDIS_APPENDONLY, "no")
 const aof = render(["docker-compose.yml"], { ...values, UPREDIS_REDIS_APPENDONLY: "yes" })

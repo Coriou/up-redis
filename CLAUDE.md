@@ -139,7 +139,9 @@ String/Number/Null → pass through
 
 Non-finite handling matters because Bun.redis returns JS `Infinity` for e.g. `ZSCORE` of an infinite score, and `JSON.stringify(Infinity)` would otherwise silently become `null`. `normalizeResp3` emits the Redis string forms (`"inf"`/`"-inf"`/`"nan"`) that real Redis and Upstash return.
 
-The enumerated map-returning command list below is illustrative — `normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `XREAD`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
+The enumerated map-returning command list below is illustrative — `normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
+
+**Stream reads:** `normalizeCommandResult` restores the outer `[stream, entries]` tuples for `XREAD` and `XREADGROUP` using the requested key order. Use distinct keys in multi-stream reads because Bun exposes RESP3 maps as objects.
 
 **WITHSCORES/WITHVALUES flattening (`src/translate/score-pairs.ts`):** RESP3 returns `ZRANGE … WITHSCORES`, `ZPOPMIN/MAX` (with count), `ZRANDMEMBER/ZUNION/ZINTER/ZDIFF … WITHSCORES`, and `HRANDFIELD … WITHVALUES` as an array of `[member, score]` 2-tuples, but the SDK and Upstash REST expect a single flat `[member, score, …]` array (their deserializers step through the reply in twos). `normalizeResp3` can't tell pair-lists from legitimately-nested replies (`GEOPOS` → `[[lon,lat]]`, `XRANGE` → `[[id,[f,v]]]`), so `flattenScorePairs(command, args, value)` flattens **only** for that specific command+option set. It runs after `normalizeResp3` on the single-command, pipeline, and multi-exec paths.
 
@@ -267,13 +269,13 @@ Inherited from up-vector experience — critical for correctness:
 
 ## Testing Strategy
 
-675 tests across three tiers (Redis 8); run the SDK tier in both encodings:
+681 tests across three tiers (Redis 8); run the SDK tier in both encodings:
 
 | Tier                  | Tests | Purpose                                                                                                                                                                           |
 | --------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Unit**              | 336   | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
+| **Unit**              | 341   | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
 | **Integration**       | 226   | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub subscribe/publish, stress, edge cases, health, auth, blocked commands) + spawned config-variant servers incl. stalled-upstream (bounded awaits, shutdown) and idle-SSE (Bun idleTimeout) regression harnesses. Redis 6 skips five hash-field-expiry commands and ZMPOP; Redis 7 skips the three Redis-8-only commands. A `/health` preflight in setup.ts fails fast on a stale/disconnected server |
-| **SDK Compatibility** | 113   | Real `@upstash/redis` SDK against up-redis (strings, hashes, lists, sets, sorted sets, SCAN, geo, HyperLogLog, Lua scripting, pipelines, transactions, PubSub `Subscriber` class, newline payload round-trip, withscores/withvalues shape, literal-"OK" fidelity) |
+| **SDK Compatibility** | 114   | Real `@upstash/redis` SDK against up-redis (strings, hashes, lists, sets, sorted sets, SCAN, geo, HyperLogLog, Lua scripting, pipelines, transactions, PubSub `Subscriber` class, newline payload round-trip, withscores/withvalues shape, literal-"OK" fidelity) |
 
 Weekly CI (`compat.yml`) runs against `@upstash/redis@latest` every Monday 9 AM UTC and auto-creates GitHub issues on drift.
 

@@ -1,3 +1,5 @@
+import { flattenScorePairs } from "./score-pairs"
+
 /**
  * Normalize RESP3 values to RESP2-compatible JSON.
  *
@@ -74,4 +76,40 @@ export function normalizeResp3(value: unknown, depth = 0): unknown {
 	}
 
 	return String(value) // fallback for bigint etc.
+}
+
+/** Apply the RESP2 shape of the command before the optional base64 encoding step. */
+export function normalizeCommandResult(
+	value: unknown,
+	parsed?: { command: string; args: string[] } | null,
+): unknown {
+	if (!parsed) return normalizeResp3(value)
+	const command = parsed.command.toUpperCase()
+	if (
+		(command === "XREAD" || command === "XREADGROUP") &&
+		value !== null &&
+		typeof value === "object" &&
+		!Array.isArray(value)
+	) {
+		// RESP2 returns [stream, entries] tuples. Bun's RESP3 map can enumerate
+		// integer-like stream names in numeric order, so use Redis's request order.
+		const streams = value instanceof Map ? new Map(value) : new Map(Object.entries(value))
+		const result: unknown[] = []
+		const args = parsed.args
+		for (let i = 0; i < args.length; i++) {
+			const option = args[i].toUpperCase()
+			if (command === "XREADGROUP" && option === "GROUP") i += 2
+			if (option !== "STREAMS") continue
+			const keyCount = (args.length - i - 1) / 2
+			for (const key of args.slice(i + 1, i + 1 + keyCount)) {
+				if (streams.has(key)) {
+					result.push([key, normalizeResp3(streams.get(key), 1)])
+					streams.delete(key)
+				}
+			}
+			break
+		}
+		return result
+	}
+	return flattenScorePairs(command, parsed.args, normalizeResp3(value))
 }

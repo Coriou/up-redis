@@ -25,6 +25,15 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ### Fixed
 
+- Close dedicated PubSub connections when the client disconnects during setup.
+  Limit messages queued before confirmation for both channel and pattern subscriptions.
+- Preserve stream/entry tuples and requested stream order for XREAD and XREADGROUP
+  across single-command, pipeline and transaction responses.
+- Reject bearer tokens with leading or trailing whitespace at startup so an unusable
+  credential cannot silently pass readiness.
+- Give Compose containers the configured application drain window before Docker
+  forcibly stops the proxy.
+
 - Make the standalone container health check honor `UPREDIS_PORT`.
 - Remove the configured bearer token from integration-test startup diagnostics.
 

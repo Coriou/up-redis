@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { createBoundedSseWriter, MAX_OUTSTANDING_SSE_WRITES } from "../../src/routes/pubsub"
+import { SSEStreamingApi } from "hono/streaming"
+import {
+	createBoundedSseWriter,
+	MAX_OUTSTANDING_SSE_WRITES,
+	subscriptionAbort,
+} from "../../src/routes/pubsub"
 
 /** Fake stream whose writeSSE never resolves — simulates a stalled/slow consumer. */
 function stalledStream() {
@@ -55,4 +60,18 @@ describe("createBoundedSseWriter", () => {
 			await Promise.resolve()
 		}
 	})
+})
+
+describe("subscription setup cancellation", () => {
+	for (const alreadyAborted of [false, true]) {
+		test(`observes the abort when registration follows cancellation: ${alreadyAborted}`, async () => {
+			const { readable, writable } = new TransformStream<Uint8Array>()
+			const stream = new SSEStreamingApi(writable, readable)
+			if (alreadyAborted) stream.abort()
+			const cancellation = subscriptionAbort(stream)
+			stream.abort()
+			await cancellation
+			expect(stream.aborted).toBe(true)
+		})
+	}
 })

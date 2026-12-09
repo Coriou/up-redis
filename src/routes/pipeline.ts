@@ -3,8 +3,7 @@ import { checkBlockedCommand, parseCommandArray } from "../commands"
 import { config } from "../config"
 import { getClient } from "../redis"
 import { encodeResult } from "../translate/encoding"
-import { normalizeResp3 } from "../translate/response"
-import { flattenScorePairs } from "../translate/score-pairs"
+import { normalizeCommandResult } from "../translate/response"
 
 export const pipelineRoutes = new Hono()
 
@@ -44,7 +43,7 @@ pipelineRoutes.post("/pipeline", async (c) => {
 	// Invalid entries become instantly-rejected promises (no Redis call).
 	// Redis executes pipelined commands in FIFO order on a single connection.
 	// `parsedCommands` is built in lockstep with `promises` so the result mapping can
-	// apply command-aware withscores flattening to each fulfilled reply.
+	// apply command-specific response shaping to each fulfilled reply.
 	const parsedCommands: Array<{ command: string; args: string[] } | null> = []
 	const promises = body.map((cmd) => {
 		if (!Array.isArray(cmd) || cmd.length === 0) {
@@ -70,9 +69,7 @@ pipelineRoutes.post("/pipeline", async (c) => {
 
 	const results = settled.map((s, i) => {
 		if (s.status === "fulfilled") {
-			const parsed = parsedCommands[i]
-			let result = normalizeResp3(s.value)
-			if (parsed) result = flattenScorePairs(parsed.command, parsed.args, result)
+			let result = normalizeCommandResult(s.value, parsedCommands[i])
 			if (useBase64) result = encodeResult(result)
 			return { result }
 		}

@@ -1,6 +1,5 @@
 import { encodeResult } from "./encoding"
-import { normalizeResp3 } from "./response"
-import { flattenScorePairs } from "./score-pairs"
+import { normalizeCommandResult } from "./response"
 
 export type ExecResultEntry = { result?: unknown; error?: string }
 
@@ -18,7 +17,7 @@ export type ExecResultEntry = { result?: unknown; error?: string }
  * as an error.
  *
  * `commands` is the queued command list, aligned index-for-index with the EXEC reply,
- * so per-command withscores/withvalues flattening matches the single-command path.
+ * so stream and score-pair results match the single-command path.
  */
 export function shapeExecResults(
 	execResult: unknown,
@@ -42,9 +41,7 @@ export function shapeExecResults(
 			return
 		}
 		try {
-			let result = normalizeResp3(raw)
-			const cmd = commands[i]
-			if (cmd) result = flattenScorePairs(cmd.command, cmd.args, result)
+			let result = normalizeCommandResult(raw, commands[i])
 			if (useBase64) result = encodeResult(result)
 			results.push({ result })
 		} catch (err: unknown) {

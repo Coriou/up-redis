@@ -52,19 +52,30 @@ function normalizeMessagePayload(message: string): string {
  *
  * `emit` is injected so this stays pure and unit-testable.
  */
-export function createConfirmationOrderedBuffer(emit: (data: string) => void): {
-	push: (data: string) => void
+export function createConfirmationOrderedBuffer(
+	emit: (data: string) => void,
+	maxPending: number,
+): {
+	/** False when the pending buffer overflowed and the subscription must close. */
+	push: (data: string) => boolean
 	release: () => void
 } {
 	let released = false
+	let overflowed = false
 	const pending: string[] = []
 	return {
 		push(data: string) {
+			if (overflowed) return false
 			if (released) {
 				emit(data)
-				return
+			} else if (pending.length < maxPending) {
+				pending.push(data)
+			} else {
+				pending.length = 0
+				overflowed = true
+				return false
 			}
-			pending.push(data)
+			return true
 		},
 		release() {
 			released = true

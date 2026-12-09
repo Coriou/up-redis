@@ -4,8 +4,7 @@ import { checkBlockedCommand, parseCommandArray } from "../commands"
 import { log } from "../logger"
 import { getClient } from "../redis"
 import { encodeResult } from "../translate/encoding"
-import { normalizeResp3 } from "../translate/response"
-import { flattenScorePairs } from "../translate/score-pairs"
+import { normalizeCommandResult } from "../translate/response"
 
 export const commandRoutes = new Hono()
 
@@ -17,7 +16,7 @@ async function executeCommand(c: Context, command: string, args: string[]) {
 
 	try {
 		const raw = await getClient().send(command, args)
-		let result = flattenScorePairs(command, args, normalizeResp3(raw))
+		let result = normalizeCommandResult(raw, { command, args })
 		if (c.req.header("upstash-encoding")?.toLowerCase() === "base64") {
 			result = encodeResult(result)
 		}

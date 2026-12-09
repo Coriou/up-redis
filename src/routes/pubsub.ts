@@ -92,6 +92,24 @@ export function createBoundedSseWriter(
 	}
 }
 
+/** Observe cancellation even when Hono already delivered the abort notification. */
+export function subscriptionAbort(
+	stream: Pick<SSEStreamingApi, "onAbort" | "aborted">,
+): Promise<void> {
+	if (stream.aborted) return Promise.resolve()
+	return new Promise((resolve) => stream.onAbort(resolve))
+}
+
+async function writeConfirmation(stream: SSEStreamingApi, data: string): Promise<boolean> {
+	try {
+		await withTimeout(stream.writeSSE({ data }), COMMAND_TIMEOUT_MS, "subscription confirmation")
+		return !stream.aborted
+	} catch {
+		stream.abort()
+		return false
+	}
+}
+
 /** Reject null bytes and ASCII control characters (0x00–0x1F, 0x7F) */
 function hasControlCharacters(str: string): boolean {
 	for (let i = 0; i < str.length; i++) {
@@ -126,6 +144,9 @@ async function handleSubscribe(c: Context) {
 	}
 
 	return streamSSE(c, async (stream) => {
+		// Hono records aborts but does not replay them to new listeners. Observe
+		// cancellation before the first await and recheck when connect returns.
+		const abortPromise = subscriptionAbort(stream)
 		let sub: RedisClient
 		try {
 			// Dedicated connection with autoReconnect disabled — see redis.ts.
@@ -149,7 +170,7 @@ async function handleSubscribe(c: Context) {
 
 		// Race: shutdown started between request entry and now. Bail to avoid
 		// leaking the dedicated connection past closeAllSubscriptions().
-		if (shuttingDown()) {
+		if (stream.aborted || shuttingDown()) {
 			activeSubscriptions.delete(entry)
 			subscriptionLimiter.release()
 			try {
@@ -164,11 +185,6 @@ async function handleSubscribe(c: Context) {
 		let keepaliveTimer: ReturnType<typeof setInterval> | null = null
 
 		try {
-			// Resolves when client disconnects
-			const abortPromise = new Promise<void>((resolve) => {
-				stream.onAbort(() => resolve())
-			})
-
 			// Resolves when Redis connection drops
 			const redisClosePromise = new Promise<void>((resolve) => {
 				sub.onclose = () => resolve()
@@ -187,15 +203,21 @@ async function handleSubscribe(c: Context) {
 			// Buffer messages until the subscribe confirmation is written, so the SDK
 			// always sees the confirmation first even if a publisher races a message
 			// in during subscription setup (mirrors the pattern-subscribe path).
-			const ordered = createConfirmationOrderedBuffer(boundedWrite)
+			const ordered = createConfirmationOrderedBuffer(boundedWrite, MAX_OUTSTANDING_SSE_WRITES)
 			const listener = (message: string, ch: string) => {
-				if (disconnected) return
-				ordered.push(formatMessageEvent(ch, message))
+				if (disconnected || stream.aborted) return
+				if (!ordered.push(formatMessageEvent(ch, message))) onStuck()
 			}
 
 			let count: number
 			try {
-				count = await withTimeout(sub.subscribe(channel, listener), COMMAND_TIMEOUT_MS, "SUBSCRIBE")
+				const subscribed = await withTimeout(
+					Promise.race([sub.subscribe(channel, listener), abortPromise, redisClosePromise]),
+					COMMAND_TIMEOUT_MS,
+					"SUBSCRIBE",
+				)
+				if (subscribed === undefined || stream.aborted) return
+				count = subscribed
 			} catch (err) {
 				log.warn("pubsub subscribe failed", {
 					requestId: c.get("requestId"),
@@ -206,12 +228,7 @@ async function handleSubscribe(c: Context) {
 
 			// Send subscription confirmation (Upstash protocol) BEFORE any message,
 			// then release any messages buffered during subscription setup.
-			try {
-				await stream.writeSSE({ data: formatSubscribeEvent(channel, count) })
-			} catch {
-				// Client closed before we could send confirmation; cleanup runs in finally
-				return
-			}
+			if (!(await writeConfirmation(stream, formatSubscribeEvent(channel, count)))) return
 			ordered.release()
 
 			log.debug("pubsub subscribe", { requestId: c.get("requestId") })
@@ -274,8 +291,6 @@ async function handlePatternSubscribe(c: Context) {
 
 	return streamSSE(c, async (stream) => {
 		let disconnected = false
-		let ready = false
-		const pendingMessages: string[] = []
 
 		const onStuck = () => {
 			disconnected = true
@@ -284,18 +299,13 @@ async function handlePatternSubscribe(c: Context) {
 			} catch {}
 		}
 		const writeData = createBoundedSseWriter(stream, onStuck)
-
-		const abortPromise = new Promise<void>((resolve) => {
-			stream.onAbort(() => {
-				disconnected = true
-				resolve()
-			})
-		})
+		const ordered = createConfirmationOrderedBuffer(writeData, MAX_OUTSTANDING_SSE_WRITES)
+		const abortPromise = subscriptionAbort(stream)
 
 		let sub: PatternSubscription
 		try {
 			sub = await createPatternSubscription(pattern, (matchedPattern, channel, message) => {
-				if (disconnected) return
+				if (disconnected || stream.aborted) return
 				// A broad pattern can match names that cannot be represented in the
 				// SDK's comma-delimited wire format, even from an external publisher.
 				if (!isValidSubscriptionTarget(channel)) {
@@ -313,11 +323,7 @@ async function handlePatternSubscribe(c: Context) {
 					return
 				}
 				const data = formatPatternMessageEvent(matchedPattern, channel, message)
-				if (!ready) {
-					pendingMessages.push(data)
-					return
-				}
-				writeData(data)
+				if (!ordered.push(data)) onStuck()
 			})
 		} catch (err) {
 			log.error("pubsub pattern connection failed", {
@@ -334,7 +340,7 @@ async function handlePatternSubscribe(c: Context) {
 		const entry: ActiveSubscription = { target: pattern, pattern: sub, stream }
 		activeSubscriptions.add(entry)
 
-		if (disconnected || shuttingDown()) {
+		if (disconnected || stream.aborted || shuttingDown()) {
 			activeSubscriptions.delete(entry)
 			subscriptionLimiter.release()
 			sub.close()
@@ -347,15 +353,9 @@ async function handlePatternSubscribe(c: Context) {
 		let keepaliveTimer: ReturnType<typeof setInterval> | null = null
 
 		try {
-			try {
-				await stream.writeSSE({ data: formatPatternSubscribeEvent(pattern, sub.count) })
-				ready = true
-				for (const data of pendingMessages.splice(0)) {
-					writeData(data)
-				}
-			} catch {
+			if (!(await writeConfirmation(stream, formatPatternSubscribeEvent(pattern, sub.count))))
 				return
-			}
+			ordered.release()
 
 			log.debug("pubsub psubscribe", { requestId: c.get("requestId") })
 
