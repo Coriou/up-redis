@@ -9,6 +9,8 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-09
+
 ### Security
 
 - Update Bun to 1.4.5 and Hono to 4.13.24 for HTTP, TLS and request-routing
