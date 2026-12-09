@@ -9,6 +9,29 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+### Security
+
+- Update Bun to 1.4.5 and Hono to 4.13.24 for HTTP, TLS and request-routing
+  security fixes. Bun 1.3.6 remains the tested compatibility floor.
+- Pin the bundled Redis image to 8.12.2-alpine, which includes upstream ACL,
+  scripting and Vector Sets security fixes. External Redis and Valkey backends
+  require separate updates.
+- Log route templates for HTTP requests and omit raw PubSub targets from diagnostics.
+  This keeps URL-style command arguments and published payloads out of access logs.
+- Block Redis BZMOVE and SFLUSH, limit BLESS to GET and SCAN, and limit
+  Valkey COMMANDLOG to GET, LEN and HELP.
+
+### Fixed
+
+- Make the standalone container health check honor `UPREDIS_PORT`.
+- Remove the configured bearer token from integration-test startup diagnostics.
+
+### Changed
+
+- Test against `@upstash/redis` 1.41.1, including encoded PubSub targets,
+  prototype-named hash fields and sparse Redis arrays on supporting backends.
+- Update Biome, Bun types, CI action pins and the Trivy image scanner.
+
 ## [1.1.0] - 2026-10-28
 
 ### Security

@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono"
+import { routePath } from "hono/route"
 import { log } from "../logger"
 import { recordRequest } from "../metrics"
 
@@ -28,7 +29,7 @@ export const loggerMiddleware: MiddlewareHandler = async (c, next) => {
 	log.info("request", {
 		requestId,
 		method: c.req.method,
-		path: c.req.path,
+		path: routePath(c),
 		status: c.res.status,
 		duration_ms,
 	})

@@ -119,7 +119,6 @@ async function handleSubscribe(c: Context) {
 	if (!subscriptionLimiter.reserve()) {
 		log.warn("subscription limit reached", {
 			requestId: c.get("requestId"),
-			channel,
 			active: subscriptionLimiter.count,
 			limit: config.maxSubscriptions,
 		})
@@ -136,7 +135,6 @@ async function handleSubscribe(c: Context) {
 		} catch (err) {
 			log.error("pubsub dedicated connection failed", {
 				requestId: c.get("requestId"),
-				channel,
 				error: err instanceof Error ? err.message : String(err),
 			})
 			subscriptionLimiter.release()
@@ -201,7 +199,6 @@ async function handleSubscribe(c: Context) {
 			} catch (err) {
 				log.warn("pubsub subscribe failed", {
 					requestId: c.get("requestId"),
-					channel,
 					error: err instanceof Error ? err.message : String(err),
 				})
 				return
@@ -217,7 +214,7 @@ async function handleSubscribe(c: Context) {
 			}
 			ordered.release()
 
-			log.debug("pubsub subscribe", { channel })
+			log.debug("pubsub subscribe", { requestId: c.get("requestId") })
 
 			// Periodic keep-alive comments to defeat idle-connection timeouts at
 			// intermediaries (proxies, CDNs). Per SSE spec, lines starting with `:`
@@ -250,7 +247,7 @@ async function handleSubscribe(c: Context) {
 			} catch {
 				// Idempotent; ignore.
 			}
-			log.debug("pubsub unsubscribe", { channel })
+			log.debug("pubsub unsubscribe", { requestId: c.get("requestId") })
 		}
 	})
 }
@@ -269,7 +266,6 @@ async function handlePatternSubscribe(c: Context) {
 	if (!subscriptionLimiter.reserve()) {
 		log.warn("subscription limit reached", {
 			requestId: c.get("requestId"),
-			pattern,
 			active: subscriptionLimiter.count,
 			limit: config.maxSubscriptions,
 		})
@@ -326,7 +322,6 @@ async function handlePatternSubscribe(c: Context) {
 		} catch (err) {
 			log.error("pubsub pattern connection failed", {
 				requestId: c.get("requestId"),
-				pattern,
 				error: err instanceof Error ? err.message : String(err),
 			})
 			subscriptionLimiter.release()
@@ -362,7 +357,7 @@ async function handlePatternSubscribe(c: Context) {
 				return
 			}
 
-			log.debug("pubsub psubscribe", { pattern })
+			log.debug("pubsub psubscribe", { requestId: c.get("requestId") })
 
 			stream.write(":keep-alive\n\n").catch(() => {
 				disconnected = true
@@ -380,7 +375,7 @@ async function handlePatternSubscribe(c: Context) {
 			activeSubscriptions.delete(entry)
 			subscriptionLimiter.release()
 			sub.close()
-			log.debug("pubsub punsubscribe", { pattern })
+			log.debug("pubsub punsubscribe", { requestId: c.get("requestId") })
 		}
 	})
 }

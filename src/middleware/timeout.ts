@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono"
+import { routePath } from "hono/route"
 import { config } from "../config"
 import { log } from "../logger"
 
@@ -35,7 +36,7 @@ export const timeoutMiddleware: MiddlewareHandler = async (c, next) => {
 		log.warn("request timeout", {
 			requestId: c.get("requestId"),
 			method: c.req.method,
-			path: c.req.path,
+			path: routePath(c),
 			timeout_ms: config.requestTimeout,
 		})
 		return c.json({ error: "Request Timeout" }, 504)

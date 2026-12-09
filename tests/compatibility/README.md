@@ -1,7 +1,7 @@
 # SDK Compatibility Tests
 
 These tests use the real `@upstash/redis` SDK pointed at up-redis to verify drop-in compatibility.
-The checked-in dependency is kept current with npm latest during maintenance; the suite currently covers `@upstash/redis` 1.40 behavior, including split read/write auto-pipeline batches and `subscribe`/`psubscribe` SSE handling.
+The checked-in dependency is kept current with npm latest during maintenance; the suite currently covers `@upstash/redis` 1.41 behavior, including split read/write auto-pipeline batches and `subscribe`/`psubscribe` SSE handling.
 
 ## Running
 
@@ -18,7 +18,7 @@ UPREDIS_TEST_ENCODING=base64 bun test tests/compatibility
 | `UPREDIS_TEST_URL` | `http://localhost:8080` | up-redis server URL |
 | `UPREDIS_TOKEN` | `test-token-123` | Bearer token |
 
-The default run uses the SDK default encoding (JSON in 1.40). The second run explicitly exercises base64, including legacy literal-"OK" decoding. New SDK helpers such as AR*, VECTOR.*, and search require matching backend capabilities; the suite does not imply support for every SDK helper on Redis 6+.
+The default run uses the SDK default encoding (JSON since 1.40). The second run explicitly exercises base64, including legacy literal-"OK" decoding. The sparse-array test covers AR* reply shapes when the backend provides ARSET. VECTOR.* and search helpers also require matching backend capabilities.
 
 ## Known Exclusions
 

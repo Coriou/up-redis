@@ -4,6 +4,43 @@ import { type SpawnedServer, spawnServer } from "./spawn-server"
 const TOKEN = "test-token-123"
 const authHeaders = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }
 
+test("request logs record route templates for authenticated and rejected requests", async () => {
+	const server = await spawnServer({ UPREDIS_LOG_LEVEL: "info", UPREDIS_LOG_FORMAT: "json" })
+	const marker = "private-url-data"
+	const stdout = new Response(server.proc.stdout as ReadableStream).text()
+	try {
+		const echo = await fetch(`${server.baseUrl}/ECHO/${marker}`, { headers: authHeaders })
+		expect(await echo.json()).toEqual({ result: marker })
+		const published = await fetch(`${server.baseUrl}/publish/${marker}-channel/${marker}-message`, {
+			method: "POST",
+			headers: authHeaders,
+		})
+		expect(published.status).toBe(200)
+		const denied = await fetch(`${server.baseUrl}/subscribe/${marker}?_token=${marker}-token`)
+		expect(denied.status).toBe(401)
+	} finally {
+		server.close()
+	}
+	const output = await stdout
+	expect(output).not.toContain(marker)
+	const requests = output
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line))
+	expect(requests).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/livez", status: 200 }),
+	)
+	expect(requests).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/*", status: 200 }),
+	)
+	expect(requests).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/publish/:channel/:message", status: 200 }),
+	)
+	expect(requests).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/*", status: 401 }),
+	)
+})
+
 describe("UPREDIS_METRICS=true exposes Prometheus metrics", () => {
 	let server: SpawnedServer
 	beforeAll(async () => {
