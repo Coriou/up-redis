@@ -130,6 +130,13 @@ describe("checkBlockedCommand", () => {
 		expect(checkBlockedCommand("BZMPOP")).not.toBe(null)
 	})
 
+	test("BZMOVE is blocked even when dangerous commands are enabled", () => {
+		expect(checkBlockedCommand("bzmove", [], { allowDangerous: true })).toContain("blocking")
+		for (const command of ["ZMOVE", "ZMOVEMEMBER"]) {
+			expect(checkBlockedCommand(command)).toBeNull()
+		}
+	})
+
 	test("WAIT is blocked", () => {
 		expect(checkBlockedCommand("WAIT")).not.toBe(null)
 	})
@@ -602,5 +609,20 @@ describe("new Redis command safety", () => {
 		for (const sub of ["HELP"]) expect(checkBlockedCommand("HOTKEYS", sub)).toBeNull()
 		for (const sub of ["GET", "START", "STOP", "RESET", "FUTURE"])
 			expect(checkBlockedCommand("HOTKEYS", sub)).toContain("admin")
+	})
+	test("BLESS allows eviction-protection inspection and rejects changes", () => {
+		for (const sub of ["get", "scan"]) expect(checkBlockedCommand("BLESS", sub)).toBeNull()
+		for (const sub of ["set", "clear", "future"]) {
+			expect(checkBlockedCommand("bless", sub, { allowDangerous: true })).toContain("admin")
+		}
+	})
+	test("SFLUSH slot deletion is blocked even when dangerous commands are enabled", () => {
+		expect(checkBlockedCommand("sflush", [], { allowDangerous: true })).toContain("admin")
+	})
+	test("Valkey COMMANDLOG allows inspection and rejects administrative changes", () => {
+		for (const sub of ["get", "len", "help"])
+			expect(checkBlockedCommand("COMMANDLOG", sub)).toBeNull()
+		for (const sub of ["reset", "future"])
+			expect(checkBlockedCommand("commandlog", sub)).toContain("admin")
 	})
 })

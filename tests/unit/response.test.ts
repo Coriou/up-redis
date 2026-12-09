@@ -1,5 +1,28 @@
 import { describe, expect, test } from "bun:test"
-import { normalizeResp3 } from "../../src/translate/response"
+import { normalizeCommandResult, normalizeResp3 } from "../../src/translate/response"
+
+test("stream tuples keep numeric key request order and skip streams without matches", () => {
+	const entry = [["1-0", ["field", "value"]]]
+	const response = { "12": entry, "2": entry }
+	const args = [
+		"GROUP",
+		"streams",
+		"consumer",
+		"COUNT",
+		"1",
+		"STREAMS",
+		"12",
+		"9",
+		"2",
+		">",
+		">",
+		">",
+	]
+	expect(normalizeCommandResult(response, { command: "xreadgroup", args })).toEqual([
+		["12", entry],
+		["2", entry],
+	])
+})
 
 describe("normalizeResp3", () => {
 	// Passthrough types

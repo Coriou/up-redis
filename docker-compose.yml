@@ -1,6 +1,8 @@
 services:
   up-redis:
     build: .
+    # Composite duration gives the proxy one extra second to process SIGTERM.
+    stop_grace_period: "1s${UPREDIS_SHUTDOWN_TIMEOUT:-30000}ms"
     expose:
       - "${UPREDIS_PORT:-8080}"
     # Explicit pass-through supports both .env and host/orchestrator variables.
@@ -33,8 +35,8 @@ services:
       retries: 3
 
   redis:
-    # Digest = redis:8-alpine fetched 2026-10-28; override UPREDIS_REDIS_IMAGE to float or switch engines (e.g. valkey/valkey:9-alpine).
-    image: ${UPREDIS_REDIS_IMAGE:-redis:8-alpine@sha256:47b08295737773de3b711fb86f13ae802f5074e96a9a2d29f5f80164ac08c046}
+    # Digest = redis:8.12.2-alpine fetched 2026-12-09; override UPREDIS_REDIS_IMAGE to float or switch engines (e.g. valkey/valkey:9-alpine).
+    image: ${UPREDIS_REDIS_IMAGE:-redis:8.12.2-alpine@sha256:1393c3a0ca1888254b6129002eec13320610ba7ca96932c8681d2ecf0cfd4740}
     # Optional for upgrade compatibility; set a strong password on new deployments.
     environment:
       UPREDIS_REDIS_PASSWORD: ${UPREDIS_REDIS_PASSWORD:-}

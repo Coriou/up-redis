@@ -30,6 +30,15 @@ describe("SDK: hash operations", () => {
 		expect(val).toBe("value1")
 	})
 
+	test("hash field names matching Object prototype properties survive decoding", async () => {
+		const key = k()
+		const fields = { ["__proto__"]: "stored value", constructor: "another value" }
+		await redis.hset(key, fields)
+		const result = await redis.hgetall(key)
+		expect(result).toEqual(fields)
+		expect(Object.hasOwn(result ?? {}, "__proto__")).toBe(true)
+	})
+
 	test("hget nonexistent field returns null", async () => {
 		const key = k()
 		await redis.hset(key, { a: "b" })

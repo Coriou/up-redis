@@ -1,7 +1,13 @@
 import { z } from "zod"
 
 export const envSchema = z.object({
-	UPREDIS_TOKEN: z.string().min(1, "UPREDIS_TOKEN is required"),
+	UPREDIS_TOKEN: z
+		.string()
+		.min(1, "UPREDIS_TOKEN is required")
+		.refine(
+			(token) => token === token.trim(),
+			"UPREDIS_TOKEN must not contain leading or trailing whitespace",
+		),
 	UPREDIS_REDIS_URL: z.string().default("redis://localhost:6379"),
 	UPREDIS_PORT: z.coerce.number().int().positive().max(65535).default(8080),
 	UPREDIS_HOST: z.string().default("0.0.0.0"),

@@ -20,7 +20,7 @@ import { config } from "./config"
  *    starving every other request. A `BLPOP key 0` would freeze the proxy
  *    forever. The Upstash SDK does not expose helpers for these commands.
  *    - List/zset blocking pops: BLPOP, BRPOP, BRPOPLPUSH, BLMOVE, BLMOVEM,
- *      BLMPOP, BZPOPMIN, BZPOPMAX, BZMPOP
+ *      BLMPOP, BZPOPMIN, BZPOPMAX, BZMPOP, BZMOVE
  *    - Replication wait: WAIT, WAITAOF
  *    - Blocking stream reads: XREAD BLOCK, XREADGROUP BLOCK
  *
@@ -39,7 +39,8 @@ import { config } from "./config"
  *    - CLUSTER mutators — change cluster topology
  *    - Persistence / replication controls — can block or reconfigure the server
  *    - BACKUP / HOTKEYS (all but HELP) — server-wide backup and tracking controls
- *    - TRIMSLOTS — mass-deletes keys by slot range
+ *    - TRIMSLOTS / SFLUSH — mass-delete keys by slot range
+ *    - BLESS SET / CLEAR — override which keys Redis can evict under memory pressure
  */
 
 /** Single-word blocked commands (lookup by uppercased command name). */
@@ -82,6 +83,7 @@ const BLOCKED_COMMANDS = new Set([
 	"BZPOPMIN",
 	"BZPOPMAX",
 	"BZMPOP",
+	"BZMOVE",
 	// Replication wait — blocks until N replicas ack
 	"WAIT",
 	"WAITAOF",
@@ -101,6 +103,7 @@ const BLOCKED_COMMANDS = new Set([
 	"SYNC",
 	"PSYNC",
 	"TRIMSLOTS",
+	"SFLUSH",
 ])
 
 /**
@@ -146,9 +149,13 @@ const READ_ONLY_SUBCOMMANDS = new Map<string, ReadonlySet<string>>([
 	["LATENCY", new Set(["DOCTOR", "GRAPH", "HISTORY", "HISTOGRAM", "LATEST", "HELP"])],
 	["MEMORY", new Set(["DOCTOR", "MALLOC-STATS", "STATS", "USAGE", "HELP"])],
 	["SLOWLOG", new Set(["GET", "LEN", "HELP"])],
+	// Valkey's command logs expose the same inspection and reset operations.
+	["COMMANDLOG", new Set(["GET", "LEN", "HELP"])],
 	// Redis flags every BACKUP (8.10+) and HOTKEYS (8.6+) subcommand except HELP as admin.
 	["BACKUP", new Set(["HELP"])],
 	["HOTKEYS", new Set(["HELP"])],
+	// Redis 8.12: only GET and SCAN inspect per-key eviction protection.
+	["BLESS", new Set(["GET", "SCAN"])],
 ])
 
 /** SCRIPT LOAD/EXISTS remain available for EVALSHA compatibility. */
@@ -180,6 +187,7 @@ const BLOCKING_CMDS = new Set([
 	"BZPOPMIN",
 	"BZPOPMAX",
 	"BZMPOP",
+	"BZMOVE",
 	"WAIT",
 	"WAITAOF",
 ])
@@ -200,6 +208,7 @@ const ADMIN_CMDS = new Set([
 	"SYNC",
 	"PSYNC",
 	"TRIMSLOTS",
+	"SFLUSH",
 ])
 
 /**

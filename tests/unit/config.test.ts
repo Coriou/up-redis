@@ -3,6 +3,13 @@ import { assertTokenNotPlaceholder, assessTokenStrength, envSchema } from "../..
 
 const base = { UPREDIS_TOKEN: "test-token-123" }
 
+test("rejects authentication tokens with leading or trailing whitespace at startup", () => {
+	for (const token of [" ", " secret", "secret\n", "\ttoken", "example-token "]) {
+		expect(() => envSchema.parse({ UPREDIS_TOKEN: token })).toThrow(/whitespace/)
+	}
+	expect(envSchema.parse({ UPREDIS_TOKEN: "internal space" }).UPREDIS_TOKEN).toBe("internal space")
+})
+
 describe("envSchema numeric coercion", () => {
 	test("empty UPREDIS_REQUEST_TIMEOUT falls back to the default", () => {
 		const parsed = envSchema.parse({ ...base, UPREDIS_REQUEST_TIMEOUT: "" })

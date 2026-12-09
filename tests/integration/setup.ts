@@ -18,7 +18,7 @@ async function assertServerReady(): Promise<void> {
 	} catch (err) {
 		throw new Error(
 			`Integration preflight: cannot reach up-redis at ${BASE_URL}. Start one first ` +
-				`(e.g. \`UPREDIS_TOKEN=${TOKEN} bun run src/index.ts\`). Cause: ${
+				`(set UPREDIS_TOKEN in your environment and run \`bun run src/index.ts\`). Cause: ${
 					err instanceof Error ? err.message : String(err)
 				}`,
 		)

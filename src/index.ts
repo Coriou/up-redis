@@ -21,7 +21,7 @@ process.on("unhandledRejection", (reason: unknown) => {
 
 async function main(): Promise<void> {
 	await initRedis()
-	log.info("connected to redis", { url: redactUrl(config.redisUrl) })
+	log.info("connected to redis", { url: redisEndpointForLog(config.redisUrl) })
 
 	const tokenWarning = assessTokenStrength(config.token)
 	if (tokenWarning) {
@@ -96,14 +96,11 @@ async function main(): Promise<void> {
 	process.on("SIGINT", () => shutdown("SIGINT"))
 }
 
-/** Redact password from Redis URL for safe logging */
-function redactUrl(url: string): string {
+/** Retain the backend endpoint without credentials, database path or query options. */
+function redisEndpointForLog(url: string): string {
 	try {
 		const parsed = new URL(url)
-		if (parsed.password) {
-			parsed.password = "***"
-		}
-		return parsed.toString()
+		return `${parsed.protocol}//${parsed.host}`
 	} catch {
 		return "[invalid-url]"
 	}

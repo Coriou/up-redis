@@ -326,6 +326,10 @@ describe("Edge cases: pipeline / multi-exec size limits", () => {
 describe("new Redis server command safety over HTTP", () => {
 	for (const command of [
 		["BLMOVEM", "missing", "dest", "LEFT", "RIGHT", "0"],
+		["BZMOVE"],
+		["BLESS", "SET"],
+		["SFLUSH"],
+		["COMMANDLOG", "RESET"],
 		["BACKUP", "START"],
 		["HIMPORT", "PREPARE", "fields", "name"],
 		["TRIMSLOTS", "RANGES", "1", "0", "16383"],

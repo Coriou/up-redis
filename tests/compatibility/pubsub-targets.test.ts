@@ -4,8 +4,34 @@ import { createRedis, randomKey } from "./setup"
 
 const redis = createRedis()
 
-describe("SDK PubSub delimiter safety", () => {
+describe("SDK PubSub target names", () => {
 	for (const mode of ["subscribe", "psubscribe"] as const) {
+		test(`${mode} round-trips URL-reserved characters and literal percent escapes`, async () => {
+			const prefix = `${randomKey("encoded")}/price?#%2F`
+			const channel = `${prefix}:updates`
+			const target = mode === "psubscribe" ? `${prefix}:*` : channel
+			const sub = redis[mode]([target])
+			const ready = Promise.withResolvers<number>()
+			const message = Promise.withResolvers<{
+				channel: string
+				pattern?: string
+				message: unknown
+			}>()
+			sub.on(mode, ready.resolve)
+			sub.on(mode === "psubscribe" ? "pmessage" : "message", message.resolve)
+			try {
+				await withTimeout(ready.promise, 3000, "subscribe confirmation")
+				expect(await redis.publish(channel, "hello")).toBe(1)
+				expect(await withTimeout(message.promise, 3000, "message delivery")).toEqual(
+					mode === "psubscribe"
+						? { channel, pattern: target, message: "hello" }
+						: { channel, message: "hello" },
+				)
+			} finally {
+				await sub.unsubscribe()
+			}
+		})
+
 		test(`${mode} reports an error for comma-containing targets`, async () => {
 			const sub = redis[mode]([`${randomKey("delimiter")},comma`])
 			const error = Promise.withResolvers<Error>()

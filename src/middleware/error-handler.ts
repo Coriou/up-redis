@@ -1,5 +1,6 @@
 import type { ErrorHandler } from "hono"
 import { HTTPException } from "hono/http-exception"
+import { routePath } from "hono/route"
 import { ZodError } from "zod"
 import { log } from "../logger"
 
@@ -26,7 +27,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
 	log.error("unhandled error", {
 		requestId: c.get("requestId"),
 		method: c.req.method,
-		path: c.req.path,
+		path: routePath(c),
 		error: err.message,
 		stack: err.stack,
 	})
