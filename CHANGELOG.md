@@ -28,7 +28,7 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
   requests refused during shutdown or for an unsupported response format now log
   theirs instead of a wildcard.
 - Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.
-- Update Biome to 2.6.11 and the CodeQL action to v4.39.6.
+- Update Biome to 2.6.11 and the CodeQL action to v4.39.7.
 - Run `bun audit` in the security workflow and allow manual runs of the test workflow.
 - Run every check on documentation-only pull requests too.
 
