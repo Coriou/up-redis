@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono"
-import { routePath } from "hono/route"
 import { log } from "../logger"
 import { recordRequest } from "../metrics"
+import { requestRoute } from "../util/route"
 
 /**
  * Accept incoming X-Request-ID values that look like a request ID and reject
@@ -29,7 +29,8 @@ export const loggerMiddleware: MiddlewareHandler = async (c, next) => {
 	log.info("request", {
 		requestId,
 		method: c.req.method,
-		path: routePath(c),
+		// A request rejected during authentication never reached a route.
+		path: c.res.status === 401 ? "/*" : requestRoute(c),
 		status: c.res.status,
 		duration_ms,
 	})

@@ -95,6 +95,23 @@ describe("Auth", () => {
 		expect(res.status).toBe(200)
 	})
 
+	test("near-misses of public routes still require auth", async () => {
+		for (const path of [
+			"//get/x",
+			"/*",
+			"/health/",
+			"/livez/",
+			"/readyz/x",
+			"/pipeline/",
+			"/a//b",
+		]) {
+			for (const method of ["GET", "POST"]) {
+				const res = await fetch(`${BASE_URL}${path}`, { method })
+				expect({ path, method, status: res.status }).toEqual({ path, method, status: 401 })
+			}
+		}
+	})
+
 	test("non-Bearer scheme returns 401", async () => {
 		const res = await fetch(`${BASE_URL}/`, {
 			method: "POST",

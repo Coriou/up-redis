@@ -1,6 +1,7 @@
 name: Test
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -17,21 +18,8 @@ on:
       - .env.example
       - scripts/**
       - .github/workflows/**
+  # Required checks must also report on documentation-only pull requests.
   pull_request:
-    paths:
-      - src/**
-      - tests/**
-      - package.json
-      - bun.lock
-      - tsconfig.json
-      - biome.json
-      - bunfig.toml
-      - Dockerfile
-      - .dockerignore
-      - docker-compose*.yml
-      - .env.example
-      - scripts/**
-      - .github/workflows/**
 
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
@@ -49,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -102,7 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

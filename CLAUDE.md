@@ -1,38 +1,40 @@
 # up-redis
 
 Self-hosted, Upstash Redis-compatible HTTP proxy backed by any Redis 6+ server.
-Drop-in replacement for `@upstash/redis` — point the SDK at your own server instead of Upstash's cloud.
+Point `@upstash/redis` at this service. See the [compatibility limits](README.md#known-differences-from-upstash).
 
 Modern rewrite of [SRH](https://github.com/hiett/serverless-redis-http), sibling project to [up-vector](https://github.com/Coriou/up-vector).
 
 ## Tech Stack
 
-- **Runtime:** Bun 1.3.6+ floor (native TypeScript); CI and the Docker image pin 1.4.5
-- **HTTP:** Hono v4
+- **Runtime:** Bun 1.3.6+ floor (native TypeScript); CI and the Docker image pin 1.5.0
+- **HTTP:** Hono v5
 - **Redis client:** `Bun.redis` (native, RESP3, auto-pipelining, zero-dep)
 - **Validation:** Zod v4
 - **Linting/Format:** Biome v2
 - **Testing:** `bun test` (built-in, Jest-compatible)
-- **Container:** Docker (oven/bun:alpine) + selectable backend (default `redis:8-alpine`, via `UPREDIS_REDIS_IMAGE`; Redis 6+ floor unchanged)
+- **Container:** Docker (oven/bun:alpine) + selectable backend (default digest-pinned `redis:8.12.2-alpine`, via `UPREDIS_REDIS_IMAGE`; Redis 6+ floor unchanged)
 
 **Not a Next.js/Vercel project.** Pure backend service.
 
 ## Commands
 
 ```bash
-bun install              # Install dependencies
+bun install --frozen-lockfile  # Install pinned dependencies
 bun run dev              # Dev server with --watch
 bun run start            # Production start
 bun run build            # Bundle to dist/index.js
 bun test                 # All tests
 bun test tests/unit      # Unit tests only
-bun test tests/integration  # Integration tests (needs Redis)
+bun test tests/integration  # Integration tests (needs disposable Redis + running proxy)
 bun run lint             # Biome check
 bun run lint:fix         # Biome auto-fix
 bun run format           # Biome format
 bun run typecheck        # tsc --noEmit
 bun run check:compose    # Validate every app setting and Compose overrides (Docker needed)
 ```
+
+See [local setup](CONTRIBUTING.md#local-setup) before running tests that write to Redis.
 
 ### Docker
 
@@ -58,12 +60,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up  # Dev (watch 
 
 ### Key patterns
 
-- **Response envelope:** `{ "result": <data> }` on success, `{ "error": "<msg>" }` on error (HTTP 400). `Upstash-Response-Format: resp2` (the SDK's binary RESP2 wire format) is rejected with `400` — up-redis only speaks the JSON envelope.
-- **Auth:** Bearer token via `Authorization` header, validated against `UPREDIS_TOKEN` env var. The `?_token=` query-param form is also accepted unless `UPREDIS_ALLOW_TOKEN_QUERY_PARAM=false`. Startup **refuses** well-known placeholder tokens (e.g. the `.env.example` default) unless `UPREDIS_ALLOW_PLACEHOLDER_TOKEN=true`; weak-but-not-placeholder values only warn.
-- **Command argument types:** `parseCommandArray` accepts `string`, `number`, and JSON `boolean` (coerced to `"true"`/`"false"` — matches `@upstash/redis` `defaultSerializer`, which passes booleans through raw). Objects, arrays, and `null` are rejected with `400` rather than coerced to garbage like `"[object Object]"`.
-- **Connection model:** Single shared Bun.redis connection with auto-pipelining for commands/pipelines, dedicated connection per transaction (MULTI/EXEC) and per PubSub subscription via `createDedicatedConnection()` (`new RedisClient` with `autoReconnect: false`) to prevent interleaving and to make connection drops loud rather than silent (a reconnect would lose subscriber/transaction state)
-- **RESP3 → RESP2 translation:** Bun.redis speaks RESP3 but the SDK expects RESP2-compatible JSON — normalize Maps to flat arrays, Booleans to 0/1, recursively
-- **Base64 encoding:** When `Upstash-Encoding: base64` header present, all string values in responses are base64-encoded (numbers, null pass through)
+- A single command returns `{"result": …}` or `{"error": "…"}`. Pipelines and successful transactions return one envelope per entry. Check each entry even on HTTP 200. Only the JSON envelope is supported. Requests for the binary `resp2` format get HTTP 400.
+- Authenticate with `Authorization: Bearer <token>`. The `_token` query parameter also works unless `UPREDIS_ALLOW_TOKEN_QUERY_PARAM=false`. Startup rejects known placeholder tokens unless `UPREDIS_ALLOW_PLACEHOLDER_TOKEN=true`.
+- `parseCommandArray` requires a string command name and accepts strings, finite numbers and booleans as arguments. It converts numbers and booleans to strings.
+- Commands, pipelines and publishing share a Bun Redis client. Transactions and channel subscriptions get dedicated clients with reconnects disabled. Pattern subscriptions use their own RESP sockets.
+- Normalize RESP3 maps and booleans for the SDK. With `Upstash-Encoding: base64`, apply the [base64 rules](#base64-encoding-rules) to command results.
 
 ### Endpoints
 
@@ -84,7 +85,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up  # Dev (watch 
 
 ### Blocked Commands (shared connection safety)
 
-`POST /`, `POST /pipeline`, and `POST /multi-exec` reject commands that would corrupt the shared Bun.redis connection or DoS the proxy. The check lives in `src/commands.ts:checkBlockedCommand(command, args?, options?)` — the `options` arg threads the config (dangerous-command allowance + extra blocked commands) into the gate.
+`checkBlockedCommand` in `src/commands.ts` checks JSON and path commands, pipeline and transaction entries, and the publish shortcut. The SSE endpoints use dedicated connections.
 
 **Connection-state corruption:**
 - Subscriber mode: `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE` (+ `UNSUBSCRIBE` variants) — use `/subscribe/:channel`
@@ -107,7 +108,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up  # Dev (watch 
 - `CLIENT KILL` — could kill the proxy's own shared connection
 - `CLIENT PAUSE` / `CLIENT UNPAUSE` — server-wide pause
 - `CLIENT REPLY` — corrupts protocol on shared connection
-- `ACL`, `MODULE`, `BACKUP`, `TRIMSLOTS`, `SFLUSH`, persistence/replication controls, and mutating `COMMANDLOG` / `BLESS` / `HOTKEYS` / `CONFIG` / `FUNCTION` / `SCRIPT` / `LATENCY` / `MEMORY` / `SLOWLOG` operations
+- `ACL`, `MODULE`, `BACKUP` (except HELP), `TRIMSLOTS`, `SFLUSH`, persistence/replication controls, and restricted subcommands of `COMMANDLOG`, `BLESS`, `HOTKEYS`, `CONFIG`, `FUNCTION`, `SCRIPT`, `LATENCY`, `MEMORY` and `SLOWLOG`
 - Mutating `CLIENT` operations and all non-read-only `CLUSTER` subcommands
 
 **Dangerous by default (configurable):**
@@ -117,14 +118,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up  # Dev (watch 
 
 These are blocked by default but re-enabled by setting `UPREDIS_ALLOW_DANGEROUS_COMMANDS=true`. Additional commands can be blocked via the comma-separated, case-insensitive `UPREDIS_BLOCKED_COMMANDS` (e.g. `DEBUG,KEYS`).
 
-Mixed admin command families use explicit read-only allowlists, so unknown subcommands fail closed after a Redis upgrade. `SCRIPT EXISTS` and `SCRIPT LOAD` remain available for `EVALSHA` compatibility. All blocked commands return `400` with an explanatory error message; transaction and pubsub commands include a hint pointing at the correct endpoint.
+Mixed admin families use read-only allowlists. `SCRIPT` has its own rule that blocks `DEBUG`, `FLUSH` and `KILL` but permits `EXISTS` and `LOAD`. A blocked command returns HTTP 400, except inside a pipeline where it produces an error entry and the remaining commands can still run.
 
-**Scripting bypasses this gate (by design):** `EVAL`/`EVALSHA`/`FCALL` can invoke
-blocked commands (e.g. `FLUSHALL`, `KEYS`) inside Lua via `redis.call()`. The
-gate is an accident-prevention net for direct commands, not a security boundary —
-a token holder can reach blocked functionality through scripting unless the
-operator adds scripting commands to `UPREDIS_BLOCKED_COMMANDS` (README §Security
-documents this and the mitigation).
+The proxy checks direct commands. Scripts can run commands the proxy blocks, subject to Redis permissions. See [scripting and access controls](README.md#security).
 
 ### RESP3 → JSON Translation (critical)
 
@@ -139,7 +135,7 @@ String/Number/Null → pass through
 
 Non-finite handling matters because Bun.redis returns JS `Infinity` for e.g. `ZSCORE` of an infinite score, and `JSON.stringify(Infinity)` would otherwise silently become `null`. `normalizeResp3` emits the Redis string forms (`"inf"`/`"-inf"`/`"nan"`) that real Redis and Upstash return.
 
-The enumerated map-returning command list below is illustrative — `normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
+`normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
 
 **Stream reads:** `normalizeCommandResult` restores the outer `[stream, entries]` tuples for `XREAD` and `XREADGROUP` using the requested key order. Use distinct keys in multi-stream reads because Bun exposes RESP3 maps as objects.
 
@@ -158,15 +154,9 @@ When `Upstash-Encoding: base64` header is present:
 
 ### Transaction Design (MULTI/EXEC)
 
-Each transaction gets a dedicated Bun.redis connection via `createDedicatedConnection()`:
+Validate all entries before connecting. Open a dedicated connection with automatic reconnects disabled. Send `MULTI`, then wait for each command’s `QUEUED` reply before sending the next one. Send `EXEC` and shape its reply into one envelope per command. Close the connection in `finally`.
 
-1. `const tx = await createDedicatedConnection()` — `new RedisClient` with `autoReconnect: false`
-2. `await withTimeout(tx.send("MULTI", []), 10_000)`
-3. Queue each command: `await withTimeout(tx.send(cmd, args), 10_000)` → "QUEUED"
-4. `const results = await withTimeout(tx.send("EXEC", []), 10_000)` → result array
-5. `tx.close()` in `finally` block
-
-This prevents the command interleaving bug (SRH issue #25) that occurs when concurrent transactions share a connection. `autoReconnect` is disabled because a silent reconnect mid-transaction would either run queued commands without `MULTI` context (corrupting state) or send them on a fresh connection (silent transaction abort).
+Each round trip has a 10-second limit. Check `timedOut` before connecting and before **every** send. Closing before `EXEC` discards the transaction. Once `EXEC` has been sent, a timeout does not tell you whether it committed.
 
 ### PubSub Design (GET/POST /subscribe/:channel)
 
@@ -180,11 +170,11 @@ Each subscription gets a dedicated Bun.redis connection via `createDedicatedConn
 6. Blocks via `Promise.race([clientDisconnect, redisClose])` until stream ends
 7. `finally` block: close dedicated connection immediately (idempotent, safe for shutdown)
 
-Active subscriptions are tracked in a `Set` with exported `closeAllSubscriptions()` for graceful shutdown. The timeout middleware does not interfere — `streamSSE()` returns the Response synchronously, so `next()` resolves immediately.
+Active subscriptions are tracked in a `Set` with exported `closeAllSubscriptions()` for graceful shutdown. The request timeout does not apply: `server.ts` skips it for `/subscribe/` and `/psubscribe/`.
 
 Exact-subscribe buffers any messages that arrive during subscription setup until the subscribe confirmation has been written, so the SDK always receives the `subscribe` confirmation first (via `createConfirmationOrderedBuffer` in `src/translate/pubsub.ts`).
 
-**Pattern subscribe (`GET|POST /psubscribe/:pattern`):** Bun.redis doesn't support `PSUBSCRIBE`, so pattern subscriptions are backed by a hand-rolled RESP client in `src/redis-pattern.ts` (`RawPatternConnection` / `createPatternSubscription`). The SSE streaming, tracking, and graceful-shutdown behavior otherwise mirror exact subscribe.
+**Pattern subscribe (`GET|POST /psubscribe/:pattern`):** Pattern subscriptions use a RESP2 client in `src/redis-pattern.ts` (`RawPatternConnection` / `createPatternSubscription`). The SSE streaming, tracking, and graceful-shutdown behavior otherwise mirror exact subscribe.
 
 **Publish shortcut (`POST /publish/:channel/:message`):** publishes `:message` to `:channel` and returns the receiver count, without requiring a command-array body. The shortcut invokes the same operator command gate as generic PUBLISH.
 
@@ -206,19 +196,20 @@ src/
   types.ts              # Shared types
   util/
     timeout.ts          # withTimeout() helper (bounds health/runtime PING)
+    route.ts            # requestRoute(): route template for logs
     slot-limiter.ts     # createSlotLimiter(): synchronous counting cap (subscription TOCTOU-safe)
   middleware/
     auth.ts             # Bearer token validation
-    error-handler.ts    # Global error → { error, status } envelope
+    error-handler.ts    # Global error → { error } and HTTP status
     logger.ts           # Request logging + request ID
     timeout.ts          # Per-request timeout
   routes/
-    health.ts           # GET / + GET /health
+    health.ts           # GET /, /health, /readyz and /livez
     metrics.ts          # GET /metrics (Prometheus, opt-in)
-    command.ts          # POST / (single Redis command)
+    command.ts          # POST / and path-style Redis commands
     pipeline.ts         # POST /pipeline (batch execution)
     multi-exec.ts       # POST /multi-exec (transactional execution)
-    pubsub.ts           # GET/POST /subscribe/:channel (SSE streaming)
+    pubsub.ts           # Channel and pattern SSE, publish shortcut
   translate/
     response.ts         # normalizeResp3(): Map → flat array, Boolean → 0/1 (depth-capped)
     score-pairs.ts      # flattenScorePairs(): RESP3 WITHSCORES/WITHVALUES pairs → RESP2-flat
@@ -233,28 +224,7 @@ tests/
 
 ## Environment Variables
 
-All prefixed `UPREDIS_`:
-
-| Variable                   | Default                  | Required | Purpose                                        |
-| -------------------------- | ------------------------ | -------- | ---------------------------------------------- |
-| `UPREDIS_TOKEN`            | -                        | **Yes**  | Bearer token for API auth                      |
-| `UPREDIS_ALLOW_PLACEHOLDER_TOKEN` | `false`           | No       | Permit the well-known placeholder token at startup (default: refuse it) |
-| `UPREDIS_REDIS_URL`        | `redis://localhost:6379` | No       | Redis connection (any Redis 6+ / Valkey / KeyDB) |
-| `UPREDIS_REDIS_PASSWORD`   | -                        | No       | Bundled backend password for `docker-compose.yml` — compose-only, interpolated into `--requirepass` + the default credentialed URL; optional for upgrade compatibility |
-| `UPREDIS_REDIS_APPENDONLY` | `no` | No | Compose-only AOF setting; enable only after the running-instance migration in `docs/persistence.md` |
-| `UPREDIS_PORT`             | `8080`                   | No       | HTTP listen port                               |
-| `UPREDIS_HOST`             | `0.0.0.0`                | No       | HTTP listen host                               |
-| `UPREDIS_LOG_LEVEL`        | `info`                   | No       | `debug`, `info`, `warn`, `error`               |
-| `UPREDIS_LOG_FORMAT`       | `json`                   | No       | `json` (structured) or `text` (human-readable) |
-| `UPREDIS_SHUTDOWN_TIMEOUT` | `30000`                  | No       | Max ms to wait for request drain (min 1000)    |
-| `UPREDIS_REQUEST_TIMEOUT`  | `30000`                  | No       | Per-request timeout in ms (`0` = disabled)     |
-| `UPREDIS_METRICS`          | `false`                  | No       | Enable Prometheus `/metrics` endpoint          |
-| `UPREDIS_MAX_BODY_SIZE`    | `10485760`               | No       | Max request body size in bytes (10MB)          |
-| `UPREDIS_MAX_PIPELINE_COMMANDS` | `1000`              | No       | Max commands per `/pipeline` or `/multi-exec` request |
-| `UPREDIS_MAX_SUBSCRIPTIONS` | `10000`                 | No       | Max concurrent SSE `/subscribe/:channel` connections  |
-| `UPREDIS_ALLOW_DANGEROUS_COMMANDS` | `false`          | No       | Permit `KEYS`, `FLUSHALL`, `FLUSHDB`, `SWAPDB` (blocked by default) |
-| `UPREDIS_BLOCKED_COMMANDS` | (empty)                  | No       | Extra commands to block (comma-separated, case-insensitive)        |
-| `UPREDIS_ALLOW_TOKEN_QUERY_PARAM` | `true`            | No       | Accept `?_token=` query-param auth (set `false` to require header) |
+See [configuration](README.md#configuration) for defaults, Compose settings and limits. Keep `src/config.ts`, the Compose files, `scripts/check-compose.ts` and the README in sync when changing settings.
 
 ## Bun.redis Gotchas
 
@@ -262,20 +232,22 @@ Inherited from up-vector experience — critical for correctness:
 
 - **`Bun.redis` speaks RESP3** — Redis 6+ returns richer types (Map, Boolean, Set) that must be normalized to RESP2-compatible JSON. See `src/translate/response.ts`.
 - **`redis.send(command, args)`** is the primary interface — forwards any Redis command as raw strings. This is all we need since we're a proxy.
-- **`createDedicatedConnection()`** creates a new connection (`new RedisClient(..., { autoReconnect: false })`) — used for MULTI/EXEC (prevents interleaving) and PubSub subscriptions (subscriber mode). `autoReconnect` is off so connection drops are loud rather than silently losing subscriber/transaction state. Always close in `finally`.
+- Use `sendCommand(c, command, args)` for shared requests. It waits for a reconnect with a shared `PING`. It also keeps the wait for commands Bun sends separately in the proxy, so the request can expire before the next batch. Keep the final check and `redis.send` synchronous. Recheck Bun’s exclusions on upgrades.
+- `createDedicatedConnection()` disables automatic reconnects for transactions and channel subscriptions. Always close these connections in `finally`.
+
 - **`redis.subscribe(channel, listener)`** puts the connection in subscriber mode — only `ping`/`subscribe`/`unsubscribe` allowed. Returns the subscription count. Listener receives `(message: string, channel: string)`.
 - **Auto-pipelining** is enabled by default — concurrent `send()` calls are automatically batched over one TCP connection. No connection pool needed.
 - **SCAN cursor is a string** — compare with `"0"` not `0`.
 
 ## Testing Strategy
 
-681 tests across three tiers (Redis 8); run the SDK tier in both encodings:
+Run the SDK tier in both JSON and base64 modes. Tests for commands a backend lacks are skipped.
 
-| Tier                  | Tests | Purpose                                                                                                                                                                           |
-| --------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Unit**              | 341   | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
-| **Integration**       | 226   | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub subscribe/publish, stress, edge cases, health, auth, blocked commands) + spawned config-variant servers incl. stalled-upstream (bounded awaits, shutdown) and idle-SSE (Bun idleTimeout) regression harnesses. Redis 6 skips five hash-field-expiry commands and ZMPOP; Redis 7 skips the three Redis-8-only commands. A `/health` preflight in setup.ts fails fast on a stale/disconnected server |
-| **SDK Compatibility** | 114   | Real `@upstash/redis` SDK against up-redis (strings, hashes, lists, sets, sorted sets, SCAN, geo, HyperLogLog, Lua scripting, pipelines, transactions, PubSub `Subscriber` class, newline payload round-trip, withscores/withvalues shape, literal-"OK" fidelity) |
+| Tier | Purpose |
+| --- | --- |
+| **Unit** | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
+| **Integration** | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub subscribe/publish, stress, edge cases, health, auth, blocked commands) + spawned config-variant servers incl. stalled-upstream (bounded awaits, shutdown) and idle-SSE (Bun idleTimeout) regression harnesses. A `/health` preflight in setup.ts fails fast on a stale/disconnected server |
+| **SDK Compatibility** | Real `@upstash/redis` SDK against up-redis (strings, hashes, lists, sets, sorted sets, SCAN, geo, HyperLogLog, Lua scripting, pipelines, transactions, PubSub `Subscriber` class, newline payload round-trip, withscores/withvalues shape, literal-"OK" fidelity) |
 
 Weekly CI (`compat.yml`) runs against `@upstash/redis@latest` every Monday 9 AM UTC and auto-creates GitHub issues on drift.
 
@@ -286,12 +258,7 @@ Weekly CI (`compat.yml`) runs against `@upstash/redis@latest` every Monday 9 AM 
 - [SRH](https://github.com/hiett/serverless-redis-http) — predecessor (Elixir), same concept
 - [up-vector](https://github.com/Coriou/up-vector) — sibling project, same architecture patterns
 
-## Maintenance Workflowz
+## Maintenance
 
-Harness-agnostic audit runbooks live in [docs/workflowz.md](docs/workflowz.md):
-pre-release audit, monthly ecosystem sweep, and advisory triage. They are pure
-instructions — any agent, model, or orchestrator can execute them — and write
-only `docs/audit/findings.md` (the live findings ledger) and
-`docs/audit/runs/` (one report per run). CI (`.github/workflows/`) stays the
-deterministic backbone — run a workflowz when judgment work is needed
-(pre-tag audits, upstream drift review, alert triage).
+Follow [docs/MAINTENANCE.md](docs/MAINTENANCE.md) and its [annex](docs/MAINTENANCE-ANNEX.md) for triage, sweeps, audits and shipping.
+`docs/audit/` is the archive of past findings and runs: search it, don't add to it.

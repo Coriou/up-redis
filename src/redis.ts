@@ -1,4 +1,5 @@
 import { RedisClient } from "bun"
+import type { Context } from "hono"
 import { config } from "./config"
 import { log } from "./logger"
 import { withTimeout } from "./util/timeout"
@@ -15,6 +16,49 @@ export function getClient(): RedisClient {
 		throw new Error("Redis client not initialized. Call initRedis() first.")
 	}
 	return client
+}
+
+// Bun sends these commands separately, after outstanding replies arrive.
+// Keep that wait here so we can check the request again before each batch.
+// See AUTO_PIPELINE_DISALLOWED_COMMANDS in Bun's src/valkey/command.rs.
+// Other entries are blocked by commands.ts (UNPSUBSCRIBE is in Bun 1.3.6).
+const separate = new Set(["INFO", "SCRIPT", "CLUSTER", "PIPELINE", "UNPSUBSCRIBE"])
+const batch = new Set<Promise<void>>()
+let barrier: Promise<void> | undefined
+let reconnectPing: Promise<unknown> | undefined
+
+export function sendCommand(c: Context, command: string, args: string[]) {
+	const alone = separate.has(command.toUpperCase())
+	const wait = alone ? Promise.all(batch) : barrier
+	if (alone) batch.clear()
+
+	async function send() {
+		if (wait) await wait
+		const redis = getClient()
+		// Only a PING may wait in Bun's offline queue. Share it across callers.
+		while (!c.get("timedOut") && (reconnectPing || !redis.connected)) {
+			reconnectPing ??= redis.ping().finally(() => {
+				reconnectPing = undefined
+			})
+			await reconnectPing
+		}
+		if (c.get("timedOut")) throw new Error("Request timed out before reaching Redis")
+		return redis.send(command, args)
+	}
+
+	return track(send(), alone)
+}
+
+function track<T>(result: Promise<T>, alone = false) {
+	// Command errors belong to their own caller. A later batch still runs.
+	const finish = (): void => {
+		batch.delete(done)
+		if (barrier === done) barrier = undefined
+	}
+	const done = result.then(finish, finish)
+	batch.add(done)
+	if (alone) barrier = done
+	return result
 }
 
 export async function initRedis(): Promise<void> {
@@ -95,7 +139,7 @@ export async function isRedisHealthy(): Promise<boolean> {
 	try {
 		// /health is registered before the request-timeout middleware, so bound the
 		// probe here — otherwise a wedged-but-TCP-alive Redis would hang the request.
-		const pong = await withTimeout(client.ping(), RUNTIME_PING_TIMEOUT_MS, "Redis PING")
+		const pong = await withTimeout(track(client.ping()), RUNTIME_PING_TIMEOUT_MS, "Redis PING")
 		lastPingOk = pong === "PONG"
 	} catch {
 		lastPingOk = false

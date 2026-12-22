@@ -9,6 +9,30 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+### Security
+
+- Update Hono to 5.0.5, which includes the fix for
+  [GHSA-mw99-gmf7-9h45](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45).
+
+### Fixed
+
+- Stop sending commands still waiting in the proxy after a request times out.
+  This covers reconnects, mixed pipelines and transactions waiting to send `EXEC`.
+  Commands already handed to the Redis client can still run. Check the outcome before retrying.
+
+### Changed
+
+- Use Bun 1.5.0 for the image, CI and types. The minimum runtime remains 1.3.6.
+- Keep route templates in request, timeout and error logs on Hono 5. Requests refused
+  during shutdown or for an unsupported response format now log their route template too.
+- Refresh the bundled Redis 8.12.2 Alpine image index. The amd64 and arm64 images
+  are unchanged. Compose may still recreate the container.
+- Update TypeScript to 7.1.2, Biome to 2.6.12, CodeQL to v4.39.7 and action-gh-release to v3.1.0.
+- Run `bun audit` in the security workflow. Allow manual test runs and run the test workflow
+  on documentation-only pull requests.
+- Replace the audit runbooks with a [maintenance guide](docs/MAINTENANCE.md).
+  Clarify backend setup, health checks, command limits and retries in the README.
+
 ## [1.1.1] - 2026-12-09
 
 ### Security

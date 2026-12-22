@@ -73,17 +73,22 @@ multiExecRoutes.post("/multi-exec", async (c) => {
 	// Dedicated connection per transaction to prevent command interleaving (SRH #25).
 	// autoReconnect is disabled (see redis.ts) so a mid-transaction reconnect can't
 	// silently corrupt MULTI state.
+	if (c.get("timedOut")) return c.res
 	const tx = await createDedicatedConnection()
+	const send = (command: string, args: string[], label = command) => {
+		// Check after every round trip. Closing without EXEC discards the queue.
+		if (c.get("timedOut")) throw new Error("Request timed out before transaction completed")
+		return withTimeout(tx.send(command, args), COMMAND_TIMEOUT_MS, label)
+	}
 
 	try {
-		await withTimeout(tx.send("MULTI", []), COMMAND_TIMEOUT_MS, "MULTI")
+		await send("MULTI", [])
 
 		for (const { command, args } of validated) {
-			// returns "QUEUED"
-			await withTimeout(tx.send(command, args), COMMAND_TIMEOUT_MS, `QUEUED ${command}`)
+			await send(command, args, `QUEUED ${command}`)
 		}
 
-		const execResult = await withTimeout(tx.send("EXEC", []), COMMAND_TIMEOUT_MS, "EXEC")
+		const execResult = await send("EXEC", [])
 
 		// EXEC returns null if the transaction was aborted (WATCH conflict or queued syntax error)
 		if (execResult === null) {

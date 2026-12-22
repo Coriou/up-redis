@@ -2,39 +2,25 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest released version of up-redis. Upgrade to
-the newest release before reporting an issue that may already have been fixed.
-
-| Version | Supported |
-| ------- | --------- |
-| Latest  | Yes       |
-| Older   | No        |
+We provide security fixes for the latest [release](https://github.com/Coriou/up-redis/releases/latest).
+If you run an older version, check the [changelog](CHANGELOG.md) for a fix.
 
 ## Reporting a vulnerability
 
-Do not open a public issue for a suspected vulnerability.
-
-Email **hello@benjsmin.com** with:
-
-- the affected version and deployment setup;
-- reproduction steps or a proof of concept;
-- the expected and observed impact; and
-- any suggested mitigation, if known.
+Please report suspected vulnerabilities privately to **hello@benjsmin.com**.
+Keep details out of public issues and pull requests. Include the affected version,
+deployment setup, steps to reproduce, likely impact and any suggested mitigation.
+Remove credentials and private data from examples and logs.
 
 You should receive an acknowledgement within seven days. Please allow time for a
 fix and coordinated disclosure before publishing details.
 
 ## Deployment responsibility
 
-up-redis exposes the authority of its configured Redis user to anyone holding an
-up-redis token. Use a strong token, TLS at the public edge, a least-privilege Redis
-ACL, network restrictions, and a pinned container release. See the
-[README security guidance](./README.md#security).
+Treat anyone with the proxy token as a client of the configured Redis user.
+Limit that user’s permissions with Redis ACLs. The proxy blocks some commands to
+prevent mistakes, but scripts can invoke commands that the proxy blocks directly.
 
-The built-in command blocks (dangerous commands, admin command families) are an
-accident-prevention net, **not a security boundary**: scripting commands
-(`EVAL`, `EVALSHA`, `FCALL`) can invoke blocked commands inside Lua, so anyone
-holding a token can effectively run arbitrary Redis commands. To restrict that,
-block scripting via `UPREDIS_BLOCKED_COMMANDS` and/or enforce a least-privilege
-Redis ACL on the backing server (see the
-[README security guidance](./README.md#security)).
+Use a strong token, terminate TLS at the public edge and restrict network access.
+Pin a proxy release and keep the Redis or Valkey backend patched separately.
+See [deployment safeguards and scripting controls](README.md#security).

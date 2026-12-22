@@ -11,10 +11,12 @@ export type RedisPipeline = RedisCommand[]
 
 /**
  * Hono Context.Variables augmentation: typed context values set by middleware.
- * `requestId` is set by loggerMiddleware on every request.
+ * `requestId` is set by loggerMiddleware on every request, `timedOut` by
+ * timeoutMiddleware once a request's deadline has passed.
  */
 declare module "hono" {
 	interface ContextVariableMap {
 		requestId: string
+		timedOut?: boolean
 	}
 }
