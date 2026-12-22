@@ -17,9 +17,9 @@ Paths start in `src/`. Audit patches affecting access, command policy, connectio
 
 - Hono 5 → Access and Connections. Cover middleware order, route logging, errors and streams.
 - Bun 1.5, minimum 1.3.6 → Connections, Replies and Deployment. Check reconnects, queued commands, body limits, timeouts and shutdown.
-- While Redis reconnects, `readyClient` in `redis.ts` holds shared-connection commands until the request deadline, then drops them.
-  Keep nothing asynchronous between its check and the send. Transactions open their own connection and recheck the deadline before `EXEC`.
-  A command already sent to a stalled Redis cannot be recalled.
+- Check `sendCommand` in `redis.ts` against Bun’s list of commands excluded from automatic pipelining.
+  Test reconnects, mixed pipelines and timeouts with `tests/integration/reconnect.test.ts`. Allow no wait between the final check and send.
+  Check every transaction step, including `EXEC`. Commands already passed to the Redis client cannot be recalled.
 - TypeScript 7.1 → Deployment. Check type definitions and build output. Zod → Access. SDK → Replies.
 - Redis and Valkey → Commands, Connections and Deployment. Review new commands and search [past findings](audit/findings.md) for pin changes.
   Scan each new backend digest separately (ADVISORY-3). Test scans the proxy image only.

@@ -11,29 +11,27 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ### Security
 
-- Update Hono to 4.13.28 for
+- Update Hono to 5.0.5, which includes the fix for
   [GHSA-mw99-gmf7-9h45](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45).
 
 ### Fixed
 
-- Do not start a write after its request got a `504`. Commands and pipelines sent while
-  the proxy reconnects to Redis still wait for it, up to `UPREDIS_REQUEST_TIMEOUT`, and are
-  then dropped. A transaction whose request has timed out is discarded before `EXEC`.
+- Stop sending commands still waiting in the proxy after a request times out.
+  This covers reconnects, mixed pipelines and transactions waiting to send `EXEC`.
+  Commands already handed to the Redis client can still run. Check the outcome before retrying.
 
 ### Changed
 
-- Update TypeScript to 7.1.2.
-- Update Bun to 1.5.0 in the image, CI and types. Bun 1.3.6 remains the minimum.
-- Update Hono to 5.0.5. Request, timeout and error logs keep their route templates;
-  requests refused during shutdown or for an unsupported response format now log
-  theirs instead of a wildcard.
-- Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.
-- Update Biome to 2.6.11, the CodeQL action to v4.39.7 and action-gh-release to v3.1.0.
-- Run `bun audit` in the security workflow and allow manual runs of the test workflow.
-- Run every check on documentation-only pull requests too.
+- Use Bun 1.5.0 for the image, CI and types. The minimum runtime remains 1.3.6.
+- Keep route templates in request, timeout and error logs on Hono 5. Requests refused
+  during shutdown or for an unsupported response format now log their route template too.
+- Refresh the bundled Redis 8.12.2 Alpine image index. The amd64 and arm64 images
+  are unchanged. Compose may still recreate the container.
+- Update TypeScript to 7.1.2, Biome to 2.6.12, CodeQL to v4.39.7 and action-gh-release to v3.1.0.
+- Run `bun audit` in the security workflow. Allow manual test runs and run the test workflow
+  on documentation-only pull requests.
 - Replace the audit runbooks with a [maintenance guide](docs/MAINTENANCE.md).
-- Correct the documentation on Redis modules, image architectures, health probes, blocked
-  commands and behavior while Redis is unreachable.
+  Clarify backend setup, health checks, command limits and retries in the README.
 
 ## [1.1.1] - 2026-12-09
 
