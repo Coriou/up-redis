@@ -18,21 +18,8 @@ on:
       - .env.example
       - scripts/**
       - .github/workflows/**
+  # Required checks must also report on documentation-only pull requests.
   pull_request:
-    paths:
-      - src/**
-      - tests/**
-      - package.json
-      - bun.lock
-      - tsconfig.json
-      - biome.json
-      - bunfig.toml
-      - Dockerfile
-      - .dockerignore
-      - docker-compose*.yml
-      - .env.example
-      - scripts/**
-      - .github/workflows/**
 
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
