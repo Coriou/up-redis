@@ -8,6 +8,8 @@ async function startRedisStandIn() {
 	const sockets = new Set<Socket>()
 	const held = new Set<Socket>()
 	const written: string[] = []
+	const received: string[] = []
+	let resume: (() => void) | undefined
 	let offline = false
 	let stalled = Promise.withResolvers<void>()
 	const greet = (socket: Socket) => socket.write("%1\r\n+proto\r\n:3\r\n")
@@ -21,6 +23,7 @@ async function startRedisStandIn() {
 			for (const command of parser.push(Buffer.from(chunk))) {
 				if (!Array.isArray(command)) continue
 				const [name, key] = command.map(String)
+				received.push(name.toUpperCase())
 				switch (name.toUpperCase()) {
 					case "HELLO":
 						if (offline) {
@@ -30,6 +33,12 @@ async function startRedisStandIn() {
 						break
 					case "PING":
 						socket.write("+PONG\r\n")
+						break
+					case "ECHO":
+						resume = () => socket.write(transaction ? "+QUEUED\r\n" : "+hello\r\n")
+						break
+					case "INFO":
+						socket.write("+info\r\n")
 						break
 					case "MULTI":
 						transaction = []
@@ -59,6 +68,8 @@ async function startRedisStandIn() {
 	return {
 		url: `redis://127.0.0.1:${address.port}`,
 		written,
+		received,
+		resume: () => resume?.(),
 		get clientCount() {
 			return sockets.size
 		},
@@ -120,6 +131,7 @@ test("a command waits out a Redis cut shorter than the request timeout", async (
 
 test("nothing runs after its request timed out while Redis was away", async () => {
 	redis.written.length = 0
+	redis.received.length = 0
 	await redis.drop()
 	const statuses = await Promise.all([
 		post("/", ["SET", "command", "1"]),
@@ -136,4 +148,25 @@ test("nothing runs after its request timed out while Redis was away", async () =
 	while (redis.clientCount > 1 && Date.now() < deadline) await Bun.sleep(10)
 	expect(redis.clientCount).toBe(1)
 	expect(redis.written).toEqual(["fresh"])
+	expect(redis.received).not.toContain("MULTI")
+})
+
+test("a mixed pipeline stops at the last batch sent before the timeout", async () => {
+	redis.received.length = 0
+	const status = await post("/pipeline", [["ECHO", "hello"], ["INFO"], ["PING"]])
+	redis.resume()
+	expect(status).toBe(504)
+	expect(await post("/", ["SET", "after-pipeline", "1"])).toBe(200)
+	expect(redis.received).toEqual(["ECHO", "SET"])
+})
+
+test("a transaction stops queuing when the request times out", async () => {
+	redis.received.length = 0
+	const status = await post("/multi-exec", [["ECHO", "hello"], ["PING"]])
+	redis.resume()
+	expect(status).toBe(504)
+	const deadline = Date.now() + 3000
+	while (redis.clientCount > 1 && Date.now() < deadline) await Bun.sleep(10)
+	expect(redis.clientCount).toBe(1)
+	expect(redis.received).toEqual(["HELLO", "MULTI", "ECHO"])
 })
