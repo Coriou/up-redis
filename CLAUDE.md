@@ -7,7 +7,7 @@ Modern rewrite of [SRH](https://github.com/hiett/serverless-redis-http), sibling
 
 ## Tech Stack
 
-- **Runtime:** Bun 1.3.6+ floor (native TypeScript); CI and the Docker image pin 1.4.5
+- **Runtime:** Bun 1.3.6+ floor (native TypeScript); CI and the Docker image pin 1.5.0
 - **HTTP:** Hono v5
 - **Redis client:** `Bun.redis` (native, RESP3, auto-pipelining, zero-dep)
 - **Validation:** Zod v4

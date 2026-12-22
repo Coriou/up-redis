@@ -483,7 +483,7 @@ and set `UPREDIS_REDIS_URL` to your endpoint (the override requires it and fails
 
 **TLS:** bare `rediss://` / `valkeys://` verifies out of the box against Bun's bundled CAs for
 Upstash, ElastiCache, MemoryDB, Azure Cache, Redis Cloud, and current Aiven. up-redis requires
-Bun ≥ 1.3.6 and ships 1.4.5. **Known limitation:** **private-CA backends** (e.g. GCP
+Bun ≥ 1.3.6 and ships 1.5.0. **Known limitation:** **private-CA backends** (e.g. GCP
 Memorystore, a self-hosted private CA) are not yet supported — a `UPREDIS_REDIS_CA_FILE` option is
 a planned follow-up.
 

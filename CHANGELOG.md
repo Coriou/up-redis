@@ -22,6 +22,7 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ### Changed
 
+- Update Bun to 1.5.0 in the image, CI and types. Bun 1.3.6 remains the minimum.
 - Update Hono to 5.0.5. Request, timeout and error logs keep their route templates;
   requests refused during shutdown or for an unsupported response format now log
   theirs instead of a wildcard.
