@@ -35,8 +35,8 @@ services:
       retries: 3
 
   redis:
-    # Digest = redis:8.12.2-alpine fetched 2026-12-09; override UPREDIS_REDIS_IMAGE to float or switch engines (e.g. valkey/valkey:9-alpine).
-    image: ${UPREDIS_REDIS_IMAGE:-redis:8.12.2-alpine@sha256:1393c3a0ca1888254b6129002eec13320610ba7ca96932c8681d2ecf0cfd4740}
+    # Digest = redis:8.12.2-alpine fetched 2026-12-22; override UPREDIS_REDIS_IMAGE to float or switch engines (e.g. valkey/valkey:9-alpine).
+    image: ${UPREDIS_REDIS_IMAGE:-redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
     # Optional for upgrade compatibility; set a strong password on new deployments.
     environment:
       UPREDIS_REDIS_PASSWORD: ${UPREDIS_REDIS_PASSWORD:-}

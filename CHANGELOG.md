@@ -9,6 +9,12 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+### Changed
+
+- Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.
+- Update Biome to 2.6.11 and the CodeQL action to v4.39.6.
+- Run `bun audit` in the security workflow and allow manual runs of the test workflow.
+
 ## [1.1.1] - 2026-12-09
 
 ### Security
