@@ -235,7 +235,7 @@ All environment variables are prefixed `UPREDIS_`:
 | `UPREDIS_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `UPREDIS_LOG_FORMAT` | `json` | Log format: `json` (structured) or `text` (human-readable) |
 | `UPREDIS_SHUTDOWN_TIMEOUT` | `30000` | Max milliseconds to wait for request drain on shutdown (min 1000). Compose adds one second to the container stop deadline. |
-| `UPREDIS_REQUEST_TIMEOUT` | `30000` | Per-request timeout in milliseconds (`0` = disabled). While Redis reconnects, commands and pipelines wait up to this long, then get `504` and are not run later. Transactions open their own connection and fail if it cannot be established. |
+| `UPREDIS_REQUEST_TIMEOUT` | `30000` | Per-request timeout in milliseconds (`0` = disabled). While Redis reconnects, commands and pipelines wait up to this long, then get `504` and are not run later. Transactions open their own connection and fail if it cannot be established. See [what a timeout does not cover](#what-a-timeout-does-not-cover) |
 | `UPREDIS_MAX_BODY_SIZE` | `10485760` | Max request body size in bytes (10MB). Bun 1.3.6 does not apply it to a body sent without `Content-Length`; the Bun version in the image does |
 | `UPREDIS_MAX_PIPELINE_COMMANDS` | `1000` | Max commands per `/pipeline` or `/multi-exec` request |
 | `UPREDIS_MAX_SUBSCRIPTIONS` | `10000` | Max concurrent SSE connections, `/subscribe` and `/psubscribe` together (each holds a dedicated Redis connection) |
@@ -243,6 +243,15 @@ All environment variables are prefixed `UPREDIS_`:
 | `UPREDIS_ALLOW_DANGEROUS_COMMANDS` | `false` | Permit `KEYS`, `FLUSHALL`, `FLUSHDB`, `SWAPDB` (blocked by default — they can block the shared connection or destroy data) |
 | `UPREDIS_BLOCKED_COMMANDS` | — | Extra commands to block, comma-separated and case-insensitive (e.g. `DEBUG,KEYS`) |
 | `UPREDIS_ALLOW_TOKEN_QUERY_PARAM` | `true` | Allow `?_token=` query-param auth. Set `false` to require the `Authorization` header (avoids leaking the token into proxy logs) |
+
+### What a timeout does not cover
+
+A `504` means the client stopped waiting, not that nothing ran:
+
+- A command already sent to a Redis that is connected but not answering cannot be recalled. Redis may still run it after the `504`. The same applies to the commands of a pipeline and to a transaction whose `EXEC` was already sent.
+- With `UPREDIS_REQUEST_TIMEOUT=0`, commands wait until Redis is back or the proxy stops reconnecting.
+
+After a timeout, check the data before you retry, or make the write safe to repeat (for example `SET` instead of `INCR`).
 
 ## Security
 
