@@ -204,7 +204,7 @@ up-redis tracks the current `@upstash/redis` SDK (pinned to `1.41.1` in this rep
 
 up-redis itself follows [Semantic Versioning](https://semver.org/). Changes are recorded in [CHANGELOG.md](./CHANGELOG.md), and pushing a `v*` git tag builds and publishes the container image to `ghcr.io/coriou/up-redis` (semver + `latest` tags) via the release workflow. Pin a specific tag in production rather than tracking `latest`.
 
-Periodic SOTA maintenance (SDK pin vs `@latest`, in-stack patch bumps, three-tier matrix, docs/count reconcile, patch release only when runtime/deps/CI change) is summarized under each CHANGELOG release’s **Maintenance verification** block — start there for the next refresh.
+Maintenance follows [docs/MAINTENANCE.md](docs/MAINTENANCE.md): regular triage of alerts and updates, audits before minor and major releases, and the steps for shipping a change.
 
 ## When to Use This
 
@@ -351,13 +351,13 @@ bun run typecheck        # TypeScript check
 
 ### Testing
 
-691 tests across three tiers (Redis 8), with the SDK suite run in both encodings:
+Three tiers, with the SDK suite run in both encodings. Tests for commands a backend lacks are skipped.
 
-| Tier | Tests | Purpose |
-|------|-------|---------|
-| **Unit** | 342 | RESP3 normalization (incl. ±inf/nan + depth cap), withscores flattening, base64 encoding (incl. depth-aware "OK"), SSE event ordering + backpressure bound, RESP parser (partial reads / malformed / bulk cap), subscription slot limiter, fail-closed admin command policy, arg validation, token strength |
-| **Integration** | 235 | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub, auth, health, blocked commands) plus config-variant servers (metrics, subscription cap → 503, dangerous-command + token-query toggles); Redis 6 skips five hash-field-expiry commands and ZMPOP, Redis 7 skips the three Redis-8-only commands |
-| **SDK Compatibility** | 114 | Real `@upstash/redis` SDK against up-redis (including `Subscriber` class, sync-token handling, withscores/withvalues shape, literal-"OK" fidelity, and SDK 1.38 auto-pipeline behavior) |
+| Tier | Purpose |
+|------|---------|
+| **Unit** | RESP3 normalization (incl. ±inf/nan + depth cap), withscores flattening, base64 encoding (incl. depth-aware "OK"), SSE event ordering + backpressure bound, RESP parser (partial reads / malformed / bulk cap), subscription slot limiter, fail-closed admin command policy, arg validation, token strength |
+| **Integration** | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub, auth, health, blocked commands) plus config-variant servers (metrics, subscription cap → 503, dangerous-command + token-query toggles) |
+| **SDK Compatibility** | Real `@upstash/redis` SDK against up-redis (including `Subscriber` class, sync-token handling, withscores/withvalues shape, literal-"OK" fidelity, and SDK 1.38 auto-pipeline behavior) |
 
 ```bash
 bun test                       # All tests
