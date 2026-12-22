@@ -163,7 +163,7 @@ Each transaction gets a dedicated Bun.redis connection via `createDedicatedConne
 1. `const tx = await createDedicatedConnection()` — `new RedisClient` with `autoReconnect: false`
 2. `await withTimeout(tx.send("MULTI", []), 10_000)`
 3. Queue each command: `await withTimeout(tx.send(cmd, args), 10_000)` → "QUEUED"
-4. `const results = await withTimeout(tx.send("EXEC", []), 10_000)` → result array
+4. `const results = await withTimeout(tx.send("EXEC", []), 10_000)` → result array (skipped if the request has already timed out; closing the connection discards the transaction)
 5. `tx.close()` in `finally` block
 
 This prevents the command interleaving bug (SRH issue #25) that occurs when concurrent transactions share a connection. `autoReconnect` is disabled because a silent reconnect mid-transaction would either run queued commands without `MULTI` context (corrupting state) or send them on a fresh connection (silent transaction abort).
@@ -263,6 +263,7 @@ Inherited from up-vector experience — critical for correctness:
 
 - **`Bun.redis` speaks RESP3** — Redis 6+ returns richer types (Map, Boolean, Set) that must be normalized to RESP2-compatible JSON. See `src/translate/response.ts`.
 - **`redis.send(command, args)`** is the primary interface — forwards any Redis command as raw strings. This is all we need since we're a proxy.
+- **The offline queue outlives the request** — commands sent while Bun reconnects run later, even after the client got its `504`. Reach the shared client through `readyClient(c)`, which waits for the connection and refuses an expired request.
 - **`createDedicatedConnection()`** creates a new connection (`new RedisClient(..., { autoReconnect: false })`) — used for MULTI/EXEC (prevents interleaving) and PubSub subscriptions (subscriber mode). `autoReconnect` is off so connection drops are loud rather than silently losing subscriber/transaction state. Always close in `finally`.
 - **`redis.subscribe(channel, listener)`** puts the connection in subscriber mode — only `ping`/`subscribe`/`unsubscribe` allowed. Returns the subscription count. Listener receives `(message: string, channel: string)`.
 - **Auto-pipelining** is enabled by default — concurrent `send()` calls are automatically batched over one TCP connection. No connection pool needed.
@@ -270,12 +271,12 @@ Inherited from up-vector experience — critical for correctness:
 
 ## Testing Strategy
 
-681 tests across three tiers (Redis 8); run the SDK tier in both encodings:
+691 tests across three tiers (Redis 8); run the SDK tier in both encodings:
 
 | Tier                  | Tests | Purpose                                                                                                                                                                           |
 | --------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Unit**              | 341   | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
-| **Integration**       | 226   | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub subscribe/publish, stress, edge cases, health, auth, blocked commands) + spawned config-variant servers incl. stalled-upstream (bounded awaits, shutdown) and idle-SSE (Bun idleTimeout) regression harnesses. Redis 6 skips five hash-field-expiry commands and ZMPOP; Redis 7 skips the three Redis-8-only commands. A `/health` preflight in setup.ts fails fast on a stale/disconnected server |
+| **Unit**              | 342   | RESP3 normalization (incl. ±inf/nan + depth cap), withscores/withvalues flattening and preserved ZMPOP nesting, base64 encoding (incl. depth-aware "OK"), SSE ordering + newline-safe payloads + backpressure bound, RESP parser (partial reads / malformed / bulk cap), `parseRedisUrl`, subscription slot limiter, arg validation (booleans coerced), stream-option gate parsing (including repeated GROUP headers), fail-closed admin command policy, token strength + placeholder refusal, config coercion traps |
+| **Integration**       | 235   | Full HTTP roundtrips against real Redis (commands, pipelines, transactions, PubSub subscribe/publish, stress, edge cases, health, auth, blocked commands) + spawned config-variant servers incl. stalled-upstream (bounded awaits, shutdown) and idle-SSE (Bun idleTimeout) regression harnesses. Redis 6 skips five hash-field-expiry commands and ZMPOP; Redis 7 skips the three Redis-8-only commands. A `/health` preflight in setup.ts fails fast on a stale/disconnected server |
 | **SDK Compatibility** | 114   | Real `@upstash/redis` SDK against up-redis (strings, hashes, lists, sets, sorted sets, SCAN, geo, HyperLogLog, Lua scripting, pipelines, transactions, PubSub `Subscriber` class, newline payload round-trip, withscores/withvalues shape, literal-"OK" fidelity) |
 
 Weekly CI (`compat.yml`) runs against `@upstash/redis@latest` every Monday 9 AM UTC and auto-creates GitHub issues on drift.
