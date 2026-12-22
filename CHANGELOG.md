@@ -9,6 +9,11 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+### Security
+
+- Update Hono to 4.13.28 for
+  [GHSA-mw99-gmf7-9h45](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45).
+
 ### Changed
 
 - Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.
