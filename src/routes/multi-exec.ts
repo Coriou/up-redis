@@ -83,6 +83,9 @@ multiExecRoutes.post("/multi-exec", async (c) => {
 			await withTimeout(tx.send(command, args), COMMAND_TIMEOUT_MS, `QUEUED ${command}`)
 		}
 
+		// Closing the connection without EXEC discards the transaction.
+		if (c.get("timedOut")) throw new Error("Request timed out before EXEC")
+
 		const execResult = await withTimeout(tx.send("EXEC", []), COMMAND_TIMEOUT_MS, "EXEC")
 
 		// EXEC returns null if the transaction was aborted (WATCH conflict or queued syntax error)

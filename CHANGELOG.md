@@ -14,6 +14,12 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 - Update Hono to 4.13.28 for
   [GHSA-mw99-gmf7-9h45](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45).
 
+### Fixed
+
+- Do not start a write after its request got a `504`. Commands sent while the proxy
+  reconnects to Redis still wait for it, up to `UPREDIS_REQUEST_TIMEOUT`, and are then
+  dropped. A transaction whose request has timed out is discarded before `EXEC`.
+
 ### Changed
 
 - Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.

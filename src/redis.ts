@@ -1,4 +1,5 @@
 import { RedisClient } from "bun"
+import type { Context } from "hono"
 import { config } from "./config"
 import { log } from "./logger"
 import { withTimeout } from "./util/timeout"
@@ -15,6 +16,21 @@ export function getClient(): RedisClient {
 		throw new Error("Redis client not initialized. Call initRedis() first.")
 	}
 	return client
+}
+
+/**
+ * The shared client, once it is connected and only if the request is still live.
+ *
+ * Bun queues commands sent while it reconnects and runs them afterwards, even if
+ * the request has timed out by then. Only a PING goes in that queue: it resolves
+ * on reconnection and rejects when Bun gives up. No I/O can run between the
+ * checks and the caller's send.
+ */
+export async function readyClient(c: Context): Promise<RedisClient> {
+	const redis = getClient()
+	while (!redis.connected) await redis.ping()
+	if (c.get("timedOut")) throw new Error("Request timed out before reaching Redis")
+	return redis
 }
 
 export async function initRedis(): Promise<void> {
