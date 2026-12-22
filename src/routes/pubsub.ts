@@ -5,7 +5,7 @@ import { type SSEStreamingApi, streamSSE } from "hono/streaming"
 import { checkBlockedCommand } from "../commands"
 import { config } from "../config"
 import { log } from "../logger"
-import { createDedicatedConnection, readyClient } from "../redis"
+import { createDedicatedConnection, sendCommand } from "../redis"
 import { createPatternSubscription, type PatternSubscription } from "../redis-pattern"
 import { shuttingDown } from "../shutdown"
 import {
@@ -391,7 +391,7 @@ async function handlePublish(c: Context) {
 	try {
 		const blocked = checkBlockedCommand("PUBLISH", [channel, message])
 		if (blocked) return c.json({ error: blocked }, 400)
-		const result = await (await readyClient(c)).publish(channel, message)
+		const result = await sendCommand(c, "PUBLISH", [channel, message])
 		return c.json({ result })
 	} catch (err) {
 		const errorMessage = err instanceof Error ? err.message : String(err)

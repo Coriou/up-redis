@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { checkBlockedCommand, parseCommandArray } from "../commands"
 import { config } from "../config"
-import { readyClient } from "../redis"
+import { sendCommand } from "../redis"
 import { encodeResult } from "../translate/encoding"
 import { normalizeCommandResult } from "../translate/response"
 
@@ -37,8 +37,6 @@ pipelineRoutes.post("/pipeline", async (c) => {
 	}
 
 	const useBase64 = c.req.header("upstash-encoding")?.toLowerCase() === "base64"
-	const ready = readyClient(c)
-	ready.catch(() => {}) // reported per command below; none may be waiting on it
 
 	// Fire all commands concurrently to leverage Bun.redis auto-pipelining.
 	// Invalid entries become instantly-rejected promises (no Redis call).
@@ -63,7 +61,7 @@ pipelineRoutes.post("/pipeline", async (c) => {
 		if (blocked) {
 			return Promise.reject(new Error(blocked))
 		}
-		return ready.then((redis) => redis.send(parsed.command, parsed.args))
+		return sendCommand(c, parsed.command, parsed.args)
 	})
 
 	const settled = await Promise.allSettled(promises)

@@ -2,7 +2,7 @@ import type { Context } from "hono"
 import { Hono } from "hono"
 import { checkBlockedCommand, parseCommandArray } from "../commands"
 import { log } from "../logger"
-import { readyClient } from "../redis"
+import { sendCommand } from "../redis"
 import { encodeResult } from "../translate/encoding"
 import { normalizeCommandResult } from "../translate/response"
 
@@ -15,8 +15,7 @@ async function executeCommand(c: Context, command: string, args: string[]) {
 	}
 
 	try {
-		const redis = await readyClient(c)
-		const raw = await redis.send(command, args)
+		const raw = await sendCommand(c, command, args)
 		let result = normalizeCommandResult(raw, { command, args })
 		if (c.req.header("upstash-encoding")?.toLowerCase() === "base64") {
 			result = encodeResult(result)

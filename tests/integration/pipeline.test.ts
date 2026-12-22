@@ -30,6 +30,27 @@ describe("POST /pipeline", () => {
 		expect(results[2].result).toBe(1)
 	})
 
+	test("mixed batches stay ordered across a command error", async () => {
+		const key = k()
+		const { data, status } = await api("POST", "/pipeline", [
+			["SET", key, "0"],
+			["INFO", "server"],
+			["INCR", key],
+			["SCRIPT", "LOAD"], // missing the script
+			["INCR", key],
+			["GET", key],
+		])
+		expect(status).toBe(200)
+		expect(data).toEqual([
+			{ result: "OK" },
+			{ result: expect.any(String) },
+			{ result: 1 },
+			{ error: expect.any(String) },
+			{ result: 2 },
+			{ result: "2" },
+		])
+	})
+
 	test("response is a bare array (not wrapped in {result})", async () => {
 		const key = k()
 		const { data } = await api("POST", "/pipeline", [["SET", key, "v"]])
