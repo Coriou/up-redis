@@ -430,6 +430,20 @@ describe("Path-style REST commands", () => {
 		expect(ttl as number).toBeGreaterThan(0)
 	})
 
+	test("POST path command keeps UTF-8 whatever the body's content type", async () => {
+		const value = "é€😀"
+		for (const type of [undefined, "application/octet-stream", "text/plain"]) {
+			const key = k("path-utf8")
+			const res = await fetch(`${BASE_URL}/set/${encodeURIComponent(key)}`, {
+				method: "POST",
+				headers: type ? { ...AUTH, "Content-Type": type } : AUTH,
+				body: new TextEncoder().encode(value),
+			})
+			expect(await res.json()).toEqual({ result: "OK" })
+			expect(await cmd("GET", key)).toBe(value)
+		}
+	})
+
 	test("path command honors base64 response encoding", async () => {
 		const key = k("path-b64")
 		await cmd("SET", key, "encoded")

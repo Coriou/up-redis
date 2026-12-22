@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { type SpawnedServer, spawnServer } from "./spawn-server"
+import { startStallableRedisProxy } from "./stallable-redis"
 
 const TOKEN = "test-token-123"
 const authHeaders = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }
@@ -39,6 +40,102 @@ test("request logs record route templates for authenticated and rejected request
 	expect(requests).toContainEqual(
 		expect.objectContaining({ msg: "request", path: "/*", status: 401 }),
 	)
+})
+
+test("timeout and error logs record the route template", async () => {
+	const proxy = await startStallableRedisProxy()
+	const server = await spawnServer({
+		UPREDIS_REDIS_URL: `redis://127.0.0.1:${proxy.port}`,
+		UPREDIS_REQUEST_TIMEOUT: "1000",
+		UPREDIS_LOG_LEVEL: "info",
+		UPREDIS_LOG_FORMAT: "json",
+	})
+	const output = Promise.all([
+		new Response(server.proc.stdout as ReadableStream).text(),
+		new Response(server.proc.stderr as ReadableStream).text(),
+	])
+	const post = (path: string) =>
+		fetch(`${server.baseUrl}${path}`, {
+			method: "POST",
+			headers: authHeaders,
+			body: JSON.stringify([["PING"]]),
+		})
+	try {
+		proxy.stall()
+		expect((await post("/pipeline")).status).toBe(504)
+		proxy.close() // the transaction can no longer open its own connection
+		expect((await post("/multi-exec")).status).toBe(500)
+	} finally {
+		server.close()
+		proxy.close()
+	}
+	const logs = (await output)
+		.join("\n")
+		.split("\n")
+		.filter((line) => line.startsWith("{"))
+		.map((line) => JSON.parse(line))
+	for (const [msg, path] of [
+		["request timeout", "/pipeline"],
+		["unhandled error", "/multi-exec"],
+	]) {
+		expect(logs).toContainEqual(expect.objectContaining({ msg, path }))
+	}
+	expect(logs).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/pipeline", status: 504 }),
+	)
+	expect(logs).toContainEqual(
+		expect.objectContaining({ msg: "request", path: "/multi-exec", status: 500 }),
+	)
+})
+
+describe("UPREDIS_MAX_BODY_SIZE bounds every request body", () => {
+	let server: SpawnedServer
+	beforeAll(async () => {
+		server = await spawnServer({ UPREDIS_MAX_BODY_SIZE: "64" })
+	}, 30_000)
+	afterAll(() => server?.close())
+
+	const value = "x".repeat(100)
+	const stored = async (key: string) => {
+		const res = await fetch(`${server.baseUrl}/get/${key}`, { headers: authHeaders })
+		return ((await res.json()) as { result: string | null }).result
+	}
+
+	test("a body declared over the limit gets 413 and never reaches Redis", async () => {
+		const key = `body-limit:${crypto.randomUUID()}`
+		const res = await fetch(`${server.baseUrl}/set/${key}`, {
+			method: "POST",
+			headers: authHeaders,
+			body: value,
+		})
+		expect(res.status).toBe(413)
+		expect(await stored(key)).toBeNull()
+	})
+
+	test("a streamed body over the limit is never stored truncated", async () => {
+		const key = `body-limit:${crypto.randomUUID()}`
+		const half = new TextEncoder().encode(value.slice(50))
+		const res = await fetch(`${server.baseUrl}/set/${key}?ex=60`, {
+			method: "POST",
+			headers: authHeaders,
+			body: new ReadableStream({
+				async start(controller) {
+					controller.enqueue(half)
+					await Bun.sleep(50)
+					controller.enqueue(half)
+					controller.close()
+				},
+			}),
+		}).catch(() => null) // the server may also cut the connection
+
+		// The minimum Bun does not apply the limit to a body without a declared length.
+		if (Bun.semver.satisfies(Bun.version, "<1.4.5") && res?.status === 200) {
+			expect(await stored(key)).toBe(value)
+		} else {
+			expect(res?.status).not.toBe(200)
+			expect(await stored(key)).toBeNull()
+		}
+	})
 })
 
 describe("UPREDIS_METRICS=true exposes Prometheus metrics", () => {
