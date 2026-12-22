@@ -154,9 +154,9 @@ Authentication accepts `Authorization: Bearer <token>` and Upstash's `_token=<to
 
 All Redis commands are forwarded transparently. up-redis is a proxy — it doesn't interpret commands, so any command your Redis server supports will work, with these exceptions blocked at the proxy layer to protect the shared connection:
 
-- **Connection-state-changing:** `SUBSCRIBE`/`PSUBSCRIBE`/`SSUBSCRIBE` (use `/subscribe/:channel`), `MONITOR`, `MULTI`/`EXEC`/`DISCARD`/`WATCH`/`UNWATCH` (use `/multi-exec`), `AUTH`, `HELLO`, `READONLY`/`READWRITE`, `ASKING`, `SELECT`, `QUIT`, `RESET`
+- **Connection-state-changing:** `SUBSCRIBE`/`PSUBSCRIBE`/`SSUBSCRIBE` (use `/subscribe/:channel`), `MONITOR`, `MULTI`/`EXEC`/`DISCARD`/`WATCH`/`UNWATCH` (use `/multi-exec`), `AUTH`, `HELLO`, `READONLY`/`READWRITE`, `ASKING`, `SELECT`, `HIMPORT`, `QUIT`, `RESET`
 - **Blocking commands:** `BLPOP`, `BRPOP`, `BRPOPLPUSH`, `BLMOVE`, `BLMOVEM`, `BLMPOP`, `BZPOPMIN`, `BZPOPMAX`, `BZMPOP`, `BZMOVE`, `WAIT`, `WAITAOF`, `XREAD BLOCK`, `XREADGROUP BLOCK` — these would hold the shared connection and starve every other request
-- **Server admin / DoS vectors:** `SHUTDOWN`, replication/persistence controls (`REPLICAOF`, `FAILOVER`, `MIGRATE`, `SAVE`, `BGSAVE`, etc.), `DEBUG`, `ACL`, `MODULE`, `BACKUP`, `HOTKEYS` (except HELP), `TRIMSLOTS`, `SFLUSH`, mutating `CONFIG`/`FUNCTION`/`SCRIPT`/`LATENCY`/`MEMORY`/`SLOWLOG` subcommands, mutating `CLIENT` subcommands, and all non-read-only `CLUSTER` subcommands
+- **Server admin / DoS vectors:** `SHUTDOWN`, replication/persistence controls (`REPLICAOF`, `FAILOVER`, `MIGRATE`, `SAVE`, `BGSAVE`, etc.), `DEBUG`, `ACL`, `MODULE`, `BACKUP` and `HOTKEYS` (except HELP), `TRIMSLOTS`, `SFLUSH`, mutating `CONFIG`/`FUNCTION`/`SCRIPT`/`LATENCY`/`MEMORY`/`SLOWLOG`/`COMMANDLOG` subcommands, mutating `CLIENT` subcommands, and all non-read-only `CLUSTER` subcommands
 - **Dangerous by default (configurable):** `KEYS` (O(N) — scans the whole keyspace on the shared connection), `FLUSHALL`, `FLUSHDB`, `SWAPDB` are blocked by default. Set `UPREDIS_ALLOW_DANGEROUS_COMMANDS=true` to permit them. Add your own with `UPREDIS_BLOCKED_COMMANDS`.
 
 Requests are also rejected with `400` if a command argument isn't a string, number, or boolean (e.g. an object or `null`, which would otherwise be silently coerced to garbage like `"[object Object]"`), or if the `Upstash-Response-Format: resp2` header is sent (up-redis only speaks the JSON envelope).
@@ -235,10 +235,10 @@ All environment variables are prefixed `UPREDIS_`:
 | `UPREDIS_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `UPREDIS_LOG_FORMAT` | `json` | Log format: `json` (structured) or `text` (human-readable) |
 | `UPREDIS_SHUTDOWN_TIMEOUT` | `30000` | Max milliseconds to wait for request drain on shutdown (min 1000). Compose adds one second to the container stop deadline. |
-| `UPREDIS_REQUEST_TIMEOUT` | `30000` | Per-request timeout in milliseconds (`0` = disabled). While Redis reconnects, commands wait up to this long, then get `504` and are not run later |
-| `UPREDIS_MAX_BODY_SIZE` | `10485760` | Max request body size in bytes (10MB) |
+| `UPREDIS_REQUEST_TIMEOUT` | `30000` | Per-request timeout in milliseconds (`0` = disabled). While Redis reconnects, commands and pipelines wait up to this long, then get `504` and are not run later. Transactions open their own connection and fail if it cannot be established. |
+| `UPREDIS_MAX_BODY_SIZE` | `10485760` | Max request body size in bytes (10MB). Bun 1.3.6 does not apply it to a body sent without `Content-Length`; the Bun version in the image does |
 | `UPREDIS_MAX_PIPELINE_COMMANDS` | `1000` | Max commands per `/pipeline` or `/multi-exec` request |
-| `UPREDIS_MAX_SUBSCRIPTIONS` | `10000` | Max concurrent SSE `/subscribe/:channel` connections (each holds a dedicated Redis connection) |
+| `UPREDIS_MAX_SUBSCRIPTIONS` | `10000` | Max concurrent SSE connections, `/subscribe` and `/psubscribe` together (each holds a dedicated Redis connection) |
 | `UPREDIS_METRICS` | `false` | Enable Prometheus metrics at `GET /metrics` |
 | `UPREDIS_ALLOW_DANGEROUS_COMMANDS` | `false` | Permit `KEYS`, `FLUSHALL`, `FLUSHDB`, `SWAPDB` (blocked by default — they can block the shared connection or destroy data) |
 | `UPREDIS_BLOCKED_COMMANDS` | — | Extra commands to block, comma-separated and case-insensitive (e.g. `DEBUG,KEYS`) |
@@ -266,7 +266,7 @@ up-redis is designed to run behind a reverse proxy (Coolify, Traefik, nginx, Cad
 **Health check** — no auth required:
 
 ```bash
-# Lightweight probe (used by Docker HEALTHCHECK, SRH-compatible)
+# Lightweight probe (SRH-compatible, does NOT check Redis)
 curl http://localhost:8080/
 # → 200 "Welcome to up-redis" or 503 "Shutting Down"
 
@@ -276,7 +276,7 @@ curl http://localhost:8080/health
 # → {"status":"degraded","redis":"disconnected"} (503)
 # → {"status":"shutting_down","redis":"..."} (503)
 
-# Liveness probe — does NOT check Redis (use this for Kubernetes livenessProbe)
+# Liveness probe — does NOT check Redis (used by Docker HEALTHCHECK; use it for Kubernetes livenessProbe)
 curl http://localhost:8080/livez
 # → {"status":"ok"} or {"status":"shutting_down"} (503)
 
@@ -312,8 +312,8 @@ Exposes `http_requests_total{method,status}`, `http_request_duration_seconds` hi
 
 ## Troubleshooting
 
-**Every command returns `{"error":"Connection has failed"}` (HTTP 400), but `GET /` is `200`.**
-The process is up but its Redis connection is down. `GET /` is intentionally Redis-independent (it's the SRH-compatible liveness probe); check `GET /health` — it returns `503` with `{"redis":"disconnected"}` when the backend is unreachable. Verify `UPREDIS_REDIS_URL`, that Redis is actually reachable from the proxy, and (for managed/TLS backends) that you used a `rediss://` URL. Restart the proxy once Redis is back. (This is also why the integration test suite runs a `/health` preflight — a stale dev server in this state otherwise makes every test fail with opaque 400s.)
+**Commands return `504`, or `{"error":"Connection has failed"}` (HTTP 400), but `GET /` is `200`.**
+The process is up but its Redis connection is down. Commands wait while the proxy reconnects and get `504` if that outlasts `UPREDIS_REQUEST_TIMEOUT`. After 10 failed attempts the proxy stops reconnecting, and every command gets the `400`. `GET /` is intentionally Redis-independent (it's the SRH-compatible liveness probe); check `GET /health` — it returns `503` with `{"redis":"disconnected"}` when the backend is unreachable. Verify `UPREDIS_REDIS_URL`, that Redis is actually reachable from the proxy, and (for managed/TLS backends) that you used a `rediss://` URL. If the `400` persists once Redis is back, restart the proxy. (This is also why the integration test suite runs a `/health` preflight — a stale dev server in this state otherwise makes every test fail with opaque 400s.)
 
 **`401 Unauthorized` on every request.** The bearer token doesn't match `UPREDIS_TOKEN`. If you rely on `?_token=`, confirm `UPREDIS_ALLOW_TOKEN_QUERY_PARAM` isn't set to `false`. Prefer the `Authorization: Bearer <token>` header.
 
@@ -321,7 +321,7 @@ The process is up but its Redis connection is down. `GET /` is intentionally Red
 
 **`400` "Unsupported Upstash-Response-Format".** up-redis only speaks the JSON envelope; it rejects the SDK's binary `resp2` wire format. Don't set `Upstash-Response-Format: resp2` (the SDK doesn't by default).
 
-**A sorted-set value read back looks wrong / a stored `"OK"` is mangled.** These were bugs fixed in this release (RESP3 withscores nesting and base64 `"OK"` corruption) — update to the latest build.
+**A sorted-set value read back looks wrong / a stored `"OK"` is mangled.** These bugs (RESP3 withscores nesting and base64 `"OK"` corruption) were fixed in 1.0.0 — update to the latest release.
 
 ## Architecture
 
@@ -336,7 +336,7 @@ The process is up but its Redis connection is down. `GET /` is intentionally Red
 
 Key design decisions: single shared connection with auto-pipelining for commands/pipelines, dedicated connection per MULTI/EXEC transaction (prevents interleaving), dedicated connection per PubSub subscription (SSE streaming), RESP3-to-RESP2 translation layer (Maps→flat arrays, Booleans→0/1), recursive base64 encoding with literal `OK` preserved per Upstash REST docs.
 
-See [PLAN.md](./PLAN.md) for full architecture details.
+See [CLAUDE.md](./CLAUDE.md) for current architecture notes. [PLAN.md](./PLAN.md) is the original design document, kept for history.
 
 ## Development
 
@@ -390,12 +390,12 @@ and restore procedure in [docs/persistence.md](docs/persistence.md).
 
 ### Side-by-side with up-vector
 
-Both services can share the same Redis Stack instance — up-redis handles standard Redis commands, up-vector handles vector search:
+Both services can share the same Redis instance — up-redis handles standard Redis commands, up-vector handles vector search:
 
 ```yaml
 services:
   redis-stack:
-    image: redis/redis-stack-server:latest
+    image: redis:8.2.13
 
   up-redis:
     image: ghcr.io/coriou/up-redis:latest
@@ -414,28 +414,23 @@ services:
 
 up-redis is backend-agnostic: it forwards Redis commands transparently and speaks the
 RESP-version-independent JSON envelope, so it runs against any Redis 6+ server, Valkey, or
-KeyDB. The bundled backend in `docker-compose.yml` defaults to digest-pinned **`redis:8.12.2-alpine`**; select a
+KeyDB (KeyDB is not tested in CI). The bundled backend in `docker-compose.yml` defaults to digest-pinned **`redis:8.12.2-alpine`**; select a
 different one by setting `UPREDIS_REDIS_IMAGE` (in `.env` locally, or Coolify's env UI).
 
 | `UPREDIS_REDIS_IMAGE`        | Backend          | Notes                                          |
 | ---------------------------- | ---------------- | ---------------------------------------------- |
-| `redis:8.12.2-alpine` (default)   | Redis 8          | Core + Vector Sets only (no JSON/FT/TS/Bloom)  |
+| `redis:8.12.2-alpine` (default)   | Redis 8          | Core + Vector Sets; modules not loaded by the bundled Compose |
 | `redis:6-alpine`             | Redis 6          | Minimum supported version; CI floor gate       |
 | `redis:7-alpine`             | Redis 7          | Previous default; CI-gated                     |
 | `valkey/valkey:9-alpine`     | Valkey 9         | BSD-licensed; no AGPL; no JSON/FT in base      |
-| `redis/redis-stack-server`   | Redis + modules  | Debian, large image; JSON/FT/TS/Bloom          |
-| `valkey/valkey-bundle`       | Valkey + modules | BSD; JSON/FT etc.                              |
 
-The pinned Redis 8.12.2-alpine manifest includes amd64 and arm64. It omits
-riscv64. Deployments on riscv64 need an explicit `UPREDIS_REDIS_IMAGE` pointing
-to a patched backend image available for that architecture.
+The up-redis image is published for amd64 and arm64. The pinned Redis image covers both.
 
 The **minimum supported backend is still Redis 6+** — bumping the default to Redis 8 is a
 convenience, not a floor change. Redis 7 remains a first-class, CI-gated option.
 
 CI runs the integration + SDK-compatibility suites against Redis 6, Redis 7, Redis 8, and Valkey 9
-(all required to merge). Module backends (`redis/redis-stack-server`, `valkey/valkey-bundle`) are
-**not** CI-tested — the core variants stay module-free.
+on every pull request. Backends with modules are **not** CI-tested.
 
 ### Upgrade
 
@@ -498,7 +493,8 @@ a planned follow-up.
 
 ### License & modules
 
-up-redis is and remains **MIT**. Redis 8 is **AGPLv3**, but **there is no license contamination**:
+up-redis is and remains **MIT**. Redis 8 is offered under your choice of RSALv2, SSPLv1 or
+**AGPLv3**. Under AGPLv3, **there is no license contamination**:
 up-redis is a separate process that talks to Redis as a network client over a socket (per the FSF
 GPL FAQ on aggregation / separate programs), so running up-redis against an AGPL Redis does not
 make up-redis AGPL. For organizations that blanket-ban AGPL regardless, **Valkey
@@ -506,10 +502,11 @@ make up-redis AGPL. For organizations that blanket-ban AGPL regardless, **Valkey
 `UPREDIS_REDIS_IMAGE=valkey/valkey:9-alpine`.
 
 **Modules:** `JSON.*` / `FT.*` / `TS.*` / Bloom commands only work if your backend has the
-corresponding module loaded. The official **`redis:8-alpine` bundles only Vector Sets**
-(`VADD`/`VSIM`) in core — **not** JSON / Search / TimeSeries / Bloom. For those, use
-`redis/redis-stack-server` (Debian, large) or `valkey/valkey-bundle` via `UPREDIS_REDIS_IMAGE`.
-Module backends are not CI-tested.
+corresponding module loaded. Vector Sets (`VADD`/`VSIM`) are part of the Redis 8
+core. The bundled Compose file starts `redis-server` with its own command, which bypasses the
+startup scripts that load modules, so changing `UPREDIS_REDIS_IMAGE` does not enable them. Run a
+backend with modules separately, with its image's own startup command, and point
+`UPREDIS_REDIS_URL` at it. Module backends are not CI-tested.
 
 ## License
 

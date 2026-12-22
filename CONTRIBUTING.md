@@ -19,7 +19,8 @@ cp .env.example .env     # Replace UPREDIS_TOKEN; set a URL-safe UPREDIS_REDIS_P
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
-Use a separate terminal for the integration suites:
+Use a separate terminal for the checks. The integration and SDK suites read the server's token
+from `UPREDIS_TOKEN`:
 
 ```bash
 bun run typecheck

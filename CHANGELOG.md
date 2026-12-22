@@ -16,9 +16,9 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ### Fixed
 
-- Do not start a write after its request got a `504`. Commands sent while the proxy
-  reconnects to Redis still wait for it, up to `UPREDIS_REQUEST_TIMEOUT`, and are then
-  dropped. A transaction whose request has timed out is discarded before `EXEC`.
+- Do not start a write after its request got a `504`. Commands and pipelines sent while
+  the proxy reconnects to Redis still wait for it, up to `UPREDIS_REQUEST_TIMEOUT`, and are
+  then dropped. A transaction whose request has timed out is discarded before `EXEC`.
 
 ### Changed
 
@@ -28,10 +28,12 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
   requests refused during shutdown or for an unsupported response format now log
   theirs instead of a wildcard.
 - Refresh the bundled Redis image digest while keeping `8.12.2-alpine`.
-- Update Biome to 2.6.11 and the CodeQL action to v4.39.7.
+- Update Biome to 2.6.11, the CodeQL action to v4.39.7 and action-gh-release to v3.1.0.
 - Run `bun audit` in the security workflow and allow manual runs of the test workflow.
 - Run every check on documentation-only pull requests too.
 - Replace the audit runbooks with a [maintenance guide](docs/MAINTENANCE.md).
+- Correct the documentation on Redis modules, image architectures, health probes, blocked
+  commands and behavior while Redis is unreachable.
 
 ## [1.1.1] - 2026-12-09
 

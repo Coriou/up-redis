@@ -13,7 +13,7 @@ Modern rewrite of [SRH](https://github.com/hiett/serverless-redis-http), sibling
 - **Validation:** Zod v4
 - **Linting/Format:** Biome v2
 - **Testing:** `bun test` (built-in, Jest-compatible)
-- **Container:** Docker (oven/bun:alpine) + selectable backend (default `redis:8-alpine`, via `UPREDIS_REDIS_IMAGE`; Redis 6+ floor unchanged)
+- **Container:** Docker (oven/bun:alpine) + selectable backend (default digest-pinned `redis:8.12.2-alpine`, via `UPREDIS_REDIS_IMAGE`; Redis 6+ floor unchanged)
 
 **Not a Next.js/Vercel project.** Pure backend service.
 
@@ -107,7 +107,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up  # Dev (watch 
 - `CLIENT KILL` — could kill the proxy's own shared connection
 - `CLIENT PAUSE` / `CLIENT UNPAUSE` — server-wide pause
 - `CLIENT REPLY` — corrupts protocol on shared connection
-- `ACL`, `MODULE`, `BACKUP`, `TRIMSLOTS`, `SFLUSH`, persistence/replication controls, and mutating `COMMANDLOG` / `BLESS` / `HOTKEYS` / `CONFIG` / `FUNCTION` / `SCRIPT` / `LATENCY` / `MEMORY` / `SLOWLOG` operations
+- `ACL`, `MODULE`, `BACKUP` (except HELP), `TRIMSLOTS`, `SFLUSH`, persistence/replication controls, and mutating `COMMANDLOG` / `BLESS` / `HOTKEYS` / `CONFIG` / `FUNCTION` / `SCRIPT` / `LATENCY` / `MEMORY` / `SLOWLOG` operations
 - Mutating `CLIENT` operations and all non-read-only `CLUSTER` subcommands
 
 **Dangerous by default (configurable):**
@@ -139,7 +139,7 @@ String/Number/Null → pass through
 
 Non-finite handling matters because Bun.redis returns JS `Infinity` for e.g. `ZSCORE` of an infinite score, and `JSON.stringify(Infinity)` would otherwise silently become `null`. `normalizeResp3` emits the Redis string forms (`"inf"`/`"-inf"`/`"nan"`) that real Redis and Upstash return.
 
-The enumerated map-returning command list below is illustrative — `normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
+`normalizeResp3` is generic and handles any object, so commands like `HGETALL`, `CONFIG GET`, `XRANGE`, `XREVRANGE`, `CLIENT INFO`, `COMMAND INFO`, and hash-field-TTL commands (`HEXPIRE`, `HTTL`) are all normalized uniformly without command-specific logic. `normalizeResp3` also caps recursion depth (64) so a pathologically nested reply (e.g. from `EVAL`) throws instead of overflowing the stack.
 
 **Stream reads:** `normalizeCommandResult` restores the outer `[stream, entries]` tuples for `XREAD` and `XREADGROUP` using the requested key order. Use distinct keys in multi-stream reads because Bun exposes RESP3 maps as objects.
 
@@ -180,7 +180,7 @@ Each subscription gets a dedicated Bun.redis connection via `createDedicatedConn
 6. Blocks via `Promise.race([clientDisconnect, redisClose])` until stream ends
 7. `finally` block: close dedicated connection immediately (idempotent, safe for shutdown)
 
-Active subscriptions are tracked in a `Set` with exported `closeAllSubscriptions()` for graceful shutdown. The timeout middleware does not interfere — `streamSSE()` returns the Response synchronously, so `next()` resolves immediately.
+Active subscriptions are tracked in a `Set` with exported `closeAllSubscriptions()` for graceful shutdown. The request timeout does not apply: `server.ts` skips it for `/subscribe/` and `/psubscribe/`.
 
 Exact-subscribe buffers any messages that arrive during subscription setup until the subscribe confirmation has been written, so the SDK always receives the `subscribe` confirmation first (via `createConfirmationOrderedBuffer` in `src/translate/pubsub.ts`).
 
