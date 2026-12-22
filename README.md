@@ -330,7 +330,7 @@ The process is up but its Redis connection is down. `GET /` is intentionally Red
 ```
 
 - **Runtime:** [Bun](https://bun.sh) — native TypeScript, fastest JS runtime
-- **HTTP:** [Hono](https://hono.dev) v4 — lightweight, fast
+- **HTTP:** [Hono](https://hono.dev) v5 — lightweight, fast
 - **Redis:** Bun.redis (native, zero-dep) — RESP3, auto-pipelining
 - **Validation:** [Zod](https://zod.dev) v4 — config validation
 

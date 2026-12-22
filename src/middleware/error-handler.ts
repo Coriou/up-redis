@@ -1,8 +1,8 @@
 import type { ErrorHandler } from "hono"
 import { HTTPException } from "hono/http-exception"
-import { routePath } from "hono/route"
 import { ZodError } from "zod"
 import { log } from "../logger"
+import { requestRoute } from "../util/route"
 
 /**
  * Global error handler. Returns Upstash-compatible `{error: ...}` envelopes.
@@ -27,7 +27,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
 	log.error("unhandled error", {
 		requestId: c.get("requestId"),
 		method: c.req.method,
-		path: routePath(c),
+		path: requestRoute(c),
 		error: err.message,
 		stack: err.stack,
 	})

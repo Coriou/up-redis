@@ -8,7 +8,7 @@ Modern rewrite of [SRH](https://github.com/hiett/serverless-redis-http), sibling
 ## Tech Stack
 
 - **Runtime:** Bun 1.3.6+ floor (native TypeScript); CI and the Docker image pin 1.4.5
-- **HTTP:** Hono v4
+- **HTTP:** Hono v5
 - **Redis client:** `Bun.redis` (native, RESP3, auto-pipelining, zero-dep)
 - **Validation:** Zod v4
 - **Linting/Format:** Biome v2
@@ -206,6 +206,7 @@ src/
   types.ts              # Shared types
   util/
     timeout.ts          # withTimeout() helper (bounds health/runtime PING)
+    route.ts            # requestRoute(): route template for logs
     slot-limiter.ts     # createSlotLimiter(): synchronous counting cap (subscription TOCTOU-safe)
   middleware/
     auth.ts             # Bearer token validation
