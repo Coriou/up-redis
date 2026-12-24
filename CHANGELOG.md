@@ -9,6 +9,8 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-24
+
 ### Security
 
 - Update Hono to 5.0.5, which includes the fix for
