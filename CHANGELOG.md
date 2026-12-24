@@ -15,6 +15,7 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 
 - Update Hono to 5.0.5, which includes the fix for
   [GHSA-mw99-gmf7-9h45](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45).
+  Its maintainers rate it as high severity. Update from 1.1.1 or earlier.
 
 ### Fixed
 
@@ -32,7 +33,7 @@ Tagging a `v*` release publishes the container image to `ghcr.io/coriou/up-redis
 - Update TypeScript to 7.1.2, Biome to 2.6.12, CodeQL to v4.39.7 and action-gh-release to v3.1.0.
 - Run `bun audit` in the security workflow. Allow manual test runs and run the test workflow
   on documentation-only pull requests.
-- Replace the audit runbooks with a [maintenance guide](docs/MAINTENANCE.md).
+- Replace the audit runbooks with a [maintenance guide](https://github.com/Coriou/up-redis/blob/main/docs/MAINTENANCE.md).
   Clarify backend setup, health checks, command limits and retries in the README.
 
 ## [1.1.1] - 2026-12-09
